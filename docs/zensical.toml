@@ -1,7 +1,7 @@
 [project]
 site_name = "twitch.py"
 site_description = "Real-time Twitch Event Handling and Helix API Integration in Python."
-site_author = "mrsnifo"
+site_author = "Snifo"
 site_url = "https://twitchpy.readthedocs.io"
 repo_url = "https://github.com/mrsnifo/twitch.py"
 copyright = "Copyright &copy; 2026-present mrsnifo"
