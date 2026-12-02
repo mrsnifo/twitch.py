@@ -1,7 +1,7 @@
 """
 The MIT License (MIT)
 
-Copyright (c) 2026-present mrsnifo
+Copyright (c) 2026-present Snifo
 
 Permission is hereby granted, free of charge, to any person obtaining a
 copy of this software and associated documentation files (the "Software"),
@@ -24,66 +24,471 @@ DEALINGS IN THE SOFTWARE.
 
 from __future__ import annotations
 
-from typing import NamedTuple, TypeVar, Optional, Literal, Dict, Any, override, TYPE_CHECKING
+from typing import TypeVar, Literal, Any, Generic, overload, TYPE_CHECKING
+from ..utils import MISSING
 
 if TYPE_CHECKING:
-    from ..state import ClientConnectionState, ClientUserConnectionState
-    from twitch.eventsub.gateway import Metadata
-    from ..models import Subscription
+    from .state import ClientConnectionState, ClientUserConnectionState
+    from ..types.event import (MetadataDict, MetadataKey, EventSubSubscriptionDict, EventSubTransportDict,
+                               EventSubSubscriptionKey, NotificationPayloadDict, NotificationMessageDict,
+                               NotificationMessageKey)
 
-__all__ = ('Event', 'UserEvents', 'AppEvents')
+__all__ = ('EventSubSubscription', 'Metadata', 'Event', 'UserEvents', 'AppEvents')
 
 T = TypeVar('T')
 
 
-class Event[T](NamedTuple):
+class Metadata:
     """
-    EventSub event.
+    EventSub message metadata.
 
-    Attributes
-    ----------
-    event: T
-        The Eventsub event
-    subscription: Subscription
-        The subscription that triggered this event
-    metadata: Metadata
-        Metadata about the EventSub message
+    Methods
+    -------
+    message_id
+        Unique message identifier.
+    message_type
+        Type of EventSub message.
+    message_timestamp
+        Timestamp when the message was sent.
+    subscription_type
+        Type of subscription associated with the message.
+    subscription_version
+        Version of the associated subscription.
     """
-    event: T
-    subscription: Subscription
-    metadata: Metadata
+
+    __slots__ = ('_data',)
+
+    def __init__(self, data: MetadataDict) -> None:
+        self._data: MetadataDict = data
+
+    @overload
+    def __getitem__(self, key: Literal['message_id']) -> str: ...
+
+    @overload
+    def __getitem__(self, key: Literal['message_type']) -> str: ...
+
+    @overload
+    def __getitem__(self, key: Literal['message_timestamp']) -> str: ...
+
+    @overload
+    def __getitem__(self, key: Literal['subscription_type']) -> str: ...
+
+    @overload
+    def __getitem__(self, key: Literal['subscription_version']) -> str: ...
+
+    def __getitem__(self, key: MetadataKey) -> object:
+        return self._data[key]
+
+    def __repr__(self) -> str:
+        return f"Metadata(message_id={self.message_id!r}, message_type={self.message_type!r})"
 
     @property
-    def id(self) -> str:
+    def message_id(self) -> str:
         """
-        Direct access to message ID.
-
-        ???+ note
-
-            No built-in duplicate message checking is provided. Check the messages on your
-            own if you want accuracy.
-
-        Provides a unique identifier for each event message. Messages are delivered
-        at least once, and may be duplicated if delivery confirmation is uncertain.
-        Duplicate messages will share the same ID, allowing for deduplication.
+        Message ID.
 
         Returns
         -------
         str
-            The unique message ID from the metadata.
+            Message ID.
         """
-        return self.metadata.message_id
+        return self._data['message_id']
+
+    @property
+    def message_type(self) -> str:
+        """
+        Message type.
+
+        Returns
+        -------
+        str
+            Message type.
+        """
+        return self._data['message_type']
+
+    @property
+    def message_timestamp(self) -> str:
+        """
+        Message timestamp.
+
+        Returns
+        -------
+        str
+            Message timestamp.
+        """
+        return self._data['message_timestamp']
+
+    @property
+    def subscription_type(self) -> str | None:
+        """
+        Subscription type associated with the message.
+
+        Returns
+        -------
+        str | None
+            Subscription type, or ``None``.
+        """
+        return self._data.get('subscription_type')
+
+    @property
+    def subscription_version(self) -> str | None:
+        """
+        Subscription version associated with the message.
+
+        Returns
+        -------
+        str | None
+            Subscription version, or ``None``.
+        """
+        return self._data.get('subscription_version')
+
+    def to_dict(self) -> MetadataDict:
+        """
+        Return a shallow copy of the metadata dictionary.
+
+        Returns
+        -------
+        MetadataDict
+            Copy of the metadata.
+        """
+        return self._data.copy()
+
+
+class EventSubSubscription:
+    """
+    EventSub subscription details.
+
+    Methods
+    -------
+    id
+        Unique subscription identifier.
+    status
+        Current subscription status.
+    type
+        Event type being subscribed to.
+    version
+        Version of the subscribed event.
+    condition
+        Conditions defining the subscription.
+    created_at
+        Timestamp when the subscription was created.
+    transport
+        Transport details used for the subscription.
+    cost
+        Cost of the subscription.
+    is_batching_enabled
+        Whether message batching is enabled.
+    """
+
+    __slots__ = ('_data',)
+
+    def __init__(self, data: EventSubSubscriptionDict) -> None:
+        self._data: EventSubSubscriptionDict = data
+
+    @overload
+    def __getitem__(self, key: Literal['id']) -> str: ...
+
+    @overload
+    def __getitem__(self, key: Literal['status']) -> str: ...
+
+    @overload
+    def __getitem__(self, key: Literal['type']) -> str: ...
+
+    @overload
+    def __getitem__(self, key: Literal['version']) -> str: ...
+
+    @overload
+    def __getitem__(self, key: Literal['condition']) -> dict[str, Any]: ...
+
+    @overload
+    def __getitem__(self, key: Literal['created_at']) -> str: ...
+
+    @overload
+    def __getitem__(self, key: Literal['transport']) -> EventSubTransportDict: ...
+
+    @overload
+    def __getitem__(self, key: Literal['cost']) -> int: ...
+
+    @overload
+    def __getitem__(self, key: Literal['is_batching_enabled']) -> bool: ...
+
+    def __getitem__(self, key: EventSubSubscriptionKey) -> object:
+        return self._data[key]
 
     def __repr__(self) -> str:
-        return f"Event(id={self.id!r}, event={self.event})"
+        return (
+            f"EventSubSubscription(id={self.id!r}, "
+            f"type={self.type!r}, status={self.status!r})"
+        )
 
-    def __eq__(self, other: Event) -> bool:
-        if not isinstance(other, Event):
-            return False
+    @property
+    def id(self) -> str:
+        """
+        Subscription ID.
+
+        Returns
+        -------
+        str
+            Subscription ID.
+        """
+        return self._data['id']
+
+    @property
+    def status(self) -> str:
+        """
+        Subscription status.
+
+        Returns
+        -------
+        str
+            Subscription status.
+        """
+        return self._data['status']
+
+    @property
+    def type(self) -> str:
+        """
+        Subscription type.
+
+        Returns
+        -------
+        str
+            Subscription type.
+        """
+        return self._data['type']
+
+    @property
+    def version(self) -> str:
+        """
+        Subscription version.
+
+        Returns
+        -------
+        str
+            Subscription version.
+        """
+        return self._data['version']
+
+    @property
+    def condition(self) -> dict[str, Any]:
+        """
+        Subscription condition.
+
+        Returns
+        -------
+        dict[str, Any]
+            Subscription condition.
+        """
+        return self._data['condition']
+
+    @property
+    def created_at(self) -> str:
+        """
+        Subscription creation timestamp.
+
+        Returns
+        -------
+        str
+            Creation timestamp.
+        """
+        return self._data['created_at']
+
+    @property
+    def transport(self) -> EventSubTransportDict:
+        """
+        Subscription transport details.
+
+        Returns
+        -------
+        EventSubTransportDict
+            Subscription transport.
+        """
+        return self._data['transport']
+
+    @property
+    def cost(self) -> int:
+        """
+        Subscription cost.
+
+        Returns
+        -------
+        int
+            Subscription cost.
+        """
+        return self._data['cost']
+
+    @property
+    def is_batching_enabled(self) -> bool | None:
+        """
+        Whether message batching is enabled.
+
+        Returns
+        -------
+        bool | None
+            Whether batching is enabled, or ``None``.
+        """
+        return self._data.get('is_batching_enabled')
+
+    def to_dict(self) -> EventSubSubscriptionDict:
+        """
+        Return a shallow copy of the subscription dictionary.
+
+        Returns
+        -------
+        EventSubSubscriptionDict
+            Copy of the subscription data.
+        """
+        return self._data.copy()
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, EventSubSubscription):
+            return NotImplemented
         return self.id == other.id
 
     def __hash__(self) -> int:
         return hash(self.id)
+
+
+class EventPayload(Generic[T]):
+    """
+    EventSub notification payload.
+
+    Methods
+    -------
+    subscription
+        Subscription associated with the notification.
+    event
+        Event data contained in the notification.
+    """
+
+    __slots__ = ('_data', '_model')
+
+    def __init__(self, data: NotificationPayloadDict, model: type[T]) -> None:
+        self._data: NotificationPayloadDict = data
+        self._model: type[T] = model
+
+    @overload
+    def __getitem__(self, key: Literal['subscription']) -> EventSubSubscriptionDict: ...
+
+    @overload
+    def __getitem__(self, key: Literal['event']) -> T: ...
+
+    def __getitem__(self, key: Literal['subscription', 'event']) -> object:
+        return self._data[key]
+
+    def __repr__(self) -> str:
+        return f"EventPayload(subscription={self.subscription!r})"
+
+    @property
+    def subscription(self) -> EventSubSubscription:
+        """
+        Subscription associated with the notification.
+
+        Returns
+        -------
+        EventSubSubscription
+            Associated subscription.
+        """
+        return EventSubSubscription(self._data['subscription'])
+
+    @property
+    def event(self) -> T:
+        """
+        Notification event data.
+
+        Returns
+        -------
+        T
+            Event data.
+        """
+        return self._model(self._data['event'])
+
+    def to_dict(self) -> NotificationPayloadDict:
+        """
+        Return a shallow copy of the notification payload.
+
+        Returns
+        -------
+        NotificationPayloadDict
+            Copy of the payload data.
+        """
+        return self._data.copy()
+
+
+class Event(Generic[T]):
+    """
+    EventSub notification message.
+
+    Methods
+    -------
+    metadata
+        Metadata describing the notification message.
+    payload
+        Notification payload containing subscription details and event data.
+    """
+
+    __slots__ = ('_data', '_model')
+
+    def __init__(self, data: NotificationMessageDict, model: type[T]) -> None:
+        self._data: NotificationMessageDict = data
+        self._model: type[T] = model
+
+    @overload
+    def __getitem__(self, key: Literal['metadata']) -> MetadataDict: ...
+
+    @overload
+    def __getitem__(self, key: Literal['payload']) -> NotificationPayloadDict: ...
+
+    def __getitem__(self, key: NotificationMessageKey) -> object:
+        return self._data[key]
+
+    def __repr__(self) -> str:
+        return (
+            f"NotificationMessage(metadata={self.metadata!r}, "
+            f"payload={self.payload!r})"
+        )
+
+    @property
+    def metadata(self) -> Metadata:
+        """
+        Message metadata.
+
+        Returns
+        -------
+        Metadata
+            Message metadata.
+        """
+        return Metadata(self._data['metadata'])
+
+    @property
+    def payload(self) -> EventPayload[T]:
+        """
+        Notification payload.
+
+        Returns
+        -------
+        NotificationPayload[T]
+            Notification payload.
+        """
+        return EventPayload(self._data['payload'], self._model)
+
+    def to_dict(self) -> NotificationMessageDict:
+        """Return a shallow copy of the notification message.
+
+        Returns
+        -------
+        NotificationMessageDict[T]
+            Copy of the message data.
+        """
+        return self._data.copy()
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Event):
+            return NotImplemented
+        return self.metadata.message_id == other.metadata.message_id
+
+    def __hash__(self) -> int:
+        return hash(self.metadata.message_id)
 
 
 class _BaseEvents:
@@ -96,9 +501,9 @@ class _BaseEvents:
         self._id: str = user_id
 
     async def _create_subscription(self,
-                             subscription_type: str,
-                             subscription_version: str,
-                             subscription_condition: Dict[str, Any]) -> Subscription:
+                                   subscription_type: str,
+                                   subscription_version: str,
+                                   subscription_condition: dict[str, Any]) -> EventSubSubscription:
         pass
 
     async def automod_message_hold(
@@ -106,7 +511,7 @@ class _BaseEvents:
             broadcaster_user_id: str,
             moderator_user_id: str,
             version: Literal['1', '2'] = '2',
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to automod message hold event.
 
@@ -151,13 +556,13 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_automod_message_hold_v1(message: Event[AutomodHoldEventV1]):
+            async def on_automod_message_hold_v1(message: Event[AutoModMessageHold]):
                 ...
 
         Version 2::
 
             @client.event
-            async def on_automod_message_hold_v2(message: Event[AutomodHoldEventV2]):
+            async def on_automod_message_hold_v2(message: Event[AutoModMessageHoldV2]):
                 ...
         """
         condition = {
@@ -175,7 +580,7 @@ class _BaseEvents:
             broadcaster_user_id: str,
             moderator_user_id: str,
             version: Literal['1', '2'] = '2',
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to automod message update event.
 
@@ -220,13 +625,13 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_automod_message_update_v1(message: Event[AutomodUpdateEventV1]):
+            async def on_automod_message_update_v1(message: Event[AutoModMessageUpdate]):
                 ...
 
         Version 2::
 
             @client.event
-            async def on_automod_message_update_v2(message: Event[AutomodUpdateEventV2]):
+            async def on_automod_message_update_v2(message: Event[AutoModMessageUpdateV2]):
                 ...
         """
         condition = {
@@ -245,7 +650,7 @@ class _BaseEvents:
             broadcaster_user_id: str,
             moderator_user_id: str,
             version: Literal['1'] = '1',
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to automod settings update event.
 
@@ -290,7 +695,7 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_automod_settings_update_v1(message: Event[AutomodSettingsUpdateEvent]):
+            async def on_automod_settings_update_v1(message: Event[AutoModSettingsUpdate]):
                 ...
         """
         condition = {
@@ -308,7 +713,7 @@ class _BaseEvents:
             broadcaster_user_id: str,
             moderator_user_id: str,
             version: Literal['1'] = '1',
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to automod terms update event.
 
@@ -353,7 +758,7 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_automod_terms_update_v1(message: Event[AutomodTermsUpdateEvent]):
+            async def on_automod_terms_update_v1(message: Event[AutoModTermsUpdate]):
                 ...
         """
         condition = {
@@ -370,7 +775,7 @@ class _BaseEvents:
             self,
             broadcaster_user_id: str,
             version: Literal['2'] = '2'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel update event.
 
@@ -413,7 +818,7 @@ class _BaseEvents:
         Version 2::
 
             @client.event
-            async def on_channel_update_v2(message: Event[ChannelUpdateEvent]):
+            async def on_channel_update_v2(message: Event[ChannelUpdate]):
                 ...
         """
         condition = {
@@ -430,7 +835,7 @@ class _BaseEvents:
             broadcaster_user_id: str,
             user_id: str,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel chat clear event.
 
@@ -475,7 +880,7 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_channel_chat_clear_v1(message: Event[ChannelChatClearEvent]):
+            async def on_channel_chat_clear_v1(message: Event[ChannelChatClear]):
                 ...
         """
         condition = {
@@ -493,7 +898,7 @@ class _BaseEvents:
             broadcaster_user_id: str,
             user_id: str,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel chat clear user messages event.
 
@@ -538,7 +943,7 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_channel_chat_clear_user_messages_v1(message: Event[ChannelChatClearUserMessagesEvent]):
+            async def on_channel_chat_clear_user_messages_v1(message: Event[ChannelChatClearUserMessages]):
                 ...
         """
         condition = {
@@ -557,7 +962,7 @@ class _BaseEvents:
             user_id: str,
             version: Literal['1'] = '1'
 
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel chat message event.
 
@@ -602,7 +1007,7 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_chat_message_v1(message: Event[ChannelChatMessageEvent]):
+            async def on_chat_message_v1(message: Event[ChannelChatMessage]):
                 ...
         """
         condition = {
@@ -621,7 +1026,7 @@ class _BaseEvents:
             user_id: str,
             version: Literal['1'] = '1'
 
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel chat message delete event.
 
@@ -666,7 +1071,7 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_channel_chat_message_delete_v1(message: Event[ChannelChatMessageDeleteEvent]):
+            async def on_channel_chat_message_delete_v1(message: Event[ChannelChatMessageDelete]):
                 ...
         """
         condition = {
@@ -684,7 +1089,7 @@ class _BaseEvents:
             broadcaster_user_id: str,
             user_id: str,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel chat notification event.
 
@@ -729,7 +1134,7 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_channel_chat_notification_v1(message: Event[ChannelChatNotificationEvent]):
+            async def on_channel_chat_notification_v1(message: Event[ChannelChatNotification]):
                 ...
         """
         condition = {
@@ -747,7 +1152,7 @@ class _BaseEvents:
             broadcaster_user_id: str,
             user_id: str,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel chat settings update event.
 
@@ -792,7 +1197,7 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_channel_chat_settings_update_v1(message: Event[ChannelChatSettingsUpdateEvent]):
+            async def on_channel_chat_settings_update_v1(message: Event[ChannelChatSettingsUpdate]):
                 ...
         """
         condition = {
@@ -810,7 +1215,7 @@ class _BaseEvents:
             broadcaster_user_id: str,
             user_id: str,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel chat user message hold event.
 
@@ -855,7 +1260,7 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_channel_chat_user_message_hold_v1(message: Event[ChannelChatUserMessageHoldEvent]):
+            async def on_channel_chat_user_message_hold_v1(message: Event[ChannelChatUserMessageHold]):
                 ...
         """
         condition = {
@@ -873,7 +1278,7 @@ class _BaseEvents:
             broadcaster_user_id: str,
             user_id: str,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel chat user message update event.
 
@@ -918,7 +1323,7 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_channel_chat_user_message_update_v1(message: Event[ChannelChatUserMessageUpdateEvent]):
+            async def on_channel_chat_user_message_update_v1(message: Event[ChannelChatUserMessageUpdate]):
                 ...
         """
         condition = {
@@ -935,7 +1340,7 @@ class _BaseEvents:
             self,
             broadcaster_user_id: str,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel shared chat begin event.
 
@@ -978,7 +1383,7 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_channel_shared_chat_begin_v1(message: Event[ChannelSharedChatBeginEvent]):
+            async def on_channel_shared_chat_begin_v1(message: Event[ChannelSharedChatBegin]):
                 ...
         """
         condition = {
@@ -994,7 +1399,7 @@ class _BaseEvents:
             self,
             broadcaster_user_id: str,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel shared chat update event.
 
@@ -1037,7 +1442,7 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_channel_shared_chat_update_v1(message: Event[ChannelSharedChatUpdateEvent]):
+            async def on_channel_shared_chat_update_v1(message: Event[ChannelSharedChatUpdate]):
                 ...
         """
         condition = {
@@ -1054,7 +1459,7 @@ class _BaseEvents:
             broadcaster_user_id: str,
             version: Literal['1'] = '1'
 
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel shared chat end event.
 
@@ -1097,7 +1502,7 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_channel_shared_chat_end_v1(message: Event[ChannelSharedChatEndEvent]):
+            async def on_channel_shared_chat_end_v1(message: Event[ChannelSharedChatEnd]):
                 ...
         """
         condition = {
@@ -1111,10 +1516,10 @@ class _BaseEvents:
 
     async def channel_raid(
             self,
-            from_broadcaster_user_id: Optional[str] = None,
-            to_broadcaster_user_id: Optional[str] = None,
+            from_broadcaster_user_id: str = MISSING,
+            to_broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel raid event.
 
@@ -1127,9 +1532,9 @@ class _BaseEvents:
 
         Parameters
         ----------
-        from_broadcaster_user_id: Optional[str]
+        from_broadcaster_user_id: str, Optional
             The broadcaster user ID that created the raid. Optional.
-        to_broadcaster_user_id: Optional[str]
+        to_broadcaster_user_id: str, Optional
             The broadcaster user ID that received the raid. Optional.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -1159,7 +1564,7 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_channel_raid_v1(message: Event[ChannelRaidEvent]):
+            async def on_channel_raid_v1(message: Event[ChannelRaid]):
                 ...
         """
         condition = {}
@@ -1177,7 +1582,7 @@ class _BaseEvents:
             self,
             broadcaster_user_id: str,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to stream online event.
 
@@ -1220,7 +1625,7 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_stream_online_v1(message: Event[StreamOnlineEvent]):
+            async def on_stream_online_v1(message: Event[StreamOnline]):
                 ...
         """
         condition = {
@@ -1236,7 +1641,7 @@ class _BaseEvents:
             self,
             broadcaster_user_id: str,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to stream offline event.
 
@@ -1279,7 +1684,7 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_stream_offline_v1(message: Event[StreamOfflineEvent]):
+            async def on_stream_offline_v1(message: Event[StreamOffline]):
                 ...
         """
         condition = {
@@ -1295,7 +1700,7 @@ class _BaseEvents:
             self,
             user_id: str,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to user update event.
 
@@ -1338,7 +1743,7 @@ class _BaseEvents:
         Version 1::
 
             @client.event
-            async def on_user_update_v1(message: Event[UserUpdateEvent]):
+            async def on_user_update_v1(message: Event[UserUpdate]):
                 ...
         """
         condition = {
@@ -1361,7 +1766,7 @@ class AppEvents(_BaseEvents):
         super().__init__(user_id, state=state)
         self._transport = self._get_transport()
 
-    def _get_transport(self) -> Dict[str, Any]:
+    def _get_transport(self) -> dict[str, Any]:
         return {
             'method': 'conduit',
             'conduit_id': self.conduit_id
@@ -1370,7 +1775,7 @@ class AppEvents(_BaseEvents):
     async def _create_subscription(self,
                                    subscription_type: str,
                                    subscription_version: str,
-                                   subscription_condition: Dict[str, Any]) -> Subscription:
+                                   subscription_condition: dict[str, Any]) -> EventSubSubscription:
         return await self._state.create_subscription(
             self._id,
             subscription_type=subscription_type,
@@ -1381,9 +1786,9 @@ class AppEvents(_BaseEvents):
 
     async def conduit_shard_disabled(
             self,
-            conduit_id: Optional[str] = None,
+            conduit_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to conduit shard disabled event.
 
@@ -1395,7 +1800,7 @@ class AppEvents(_BaseEvents):
 
         Parameters
         ----------
-        conduit_id: Optional[str]
+        conduit_id: str, Optional
             The conduit ID. Optional.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -1425,7 +1830,7 @@ class AppEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_conduit_shard_disabled_v1(message: Event[Dict[str, Any]]):
+            async def on_conduit_shard_disabled_v1(message: Event[ConduitShardDisabled]):
                 ...
         """
         condition = {}
@@ -1440,10 +1845,10 @@ class AppEvents(_BaseEvents):
     async def drop_entitlement_grant(
             self,
             organization_id: str,
-            category_id: Optional[str] = None,
-            campaign_id: Optional[str] = None,
+            category_id: str = MISSING,
+            campaign_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to drop entitlement grant event.
 
@@ -1457,9 +1862,9 @@ class AppEvents(_BaseEvents):
         ----------
         organization_id: str
             The organization ID.
-        category_id: Optional[str]
+        category_id: str, Optional
             The category ID. Optional.
-        campaign_id: Optional[str]
+        campaign_id: str, Optional
             The campaign ID. Optional.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -1489,7 +1894,7 @@ class AppEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_drop_entitlement_grant_v1(message: Event[DropEntitlementGrantEvent]):
+            async def on_drop_entitlement_grant_v1(message: Event[DropEntitlementGrant]):
                 ...
         """
         condition = {
@@ -1507,9 +1912,9 @@ class AppEvents(_BaseEvents):
 
     async def user_authorization_grant(
             self,
-            client_id: Optional[str] = None,
+            client_id: str = MISSING,
             version: Literal['1'] = '1',
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to user authorization grant event.
 
@@ -1521,7 +1926,7 @@ class AppEvents(_BaseEvents):
 
         Parameters
         ----------
-        client_id: Optional[str]
+        client_id: str, Optional
             The client ID.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -1551,7 +1956,7 @@ class AppEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_user_authorization_grant_v1(message: Event[UserAuthorizationGrantEvent]):
+            async def on_user_authorization_grant_v1(message: Event[UserAuthorizationGrant]):
                 ...
         """
         condition = {
@@ -1565,9 +1970,9 @@ class AppEvents(_BaseEvents):
 
     async def user_authorization_revoke(
             self,
-            client_id: Optional[str] = None,
+            client_id: str = MISSING,
             version: Literal['1'] = '1',
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to user authorization revoke event.
 
@@ -1579,7 +1984,7 @@ class AppEvents(_BaseEvents):
 
         Parameters
         ----------
-        client_id: Optional[str]
+        client_id: str, Optional
             The client ID.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -1609,7 +2014,7 @@ class AppEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_user_authorization_revoke_v1(message: Event[UserAuthorizationRevokeEvent]):
+            async def on_user_authorization_revoke_v1(message: Event[UserAuthorizationRevoke]):
                 ...
         """
         condition = {
@@ -1632,9 +2037,9 @@ class UserEvents(_BaseEvents):
         super().__init__(user_id, state=state)
 
     async def _create_subscription(self,
-                             subscription_type: str,
-                             subscription_version: str,
-                             subscription_condition: Dict[str, Any]) -> Subscription:
+                                   subscription_type: str,
+                                   subscription_version: str,
+                                   subscription_condition: dict[str, Any]) -> EventSubSubscription:
         return await self._state.create_subscription(
             self._id,
             subscription_type=subscription_type,
@@ -1642,13 +2047,12 @@ class UserEvents(_BaseEvents):
             subscription_condition=subscription_condition
         )
 
-    @override
     async def automod_message_hold(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['1', '2'] = '2',
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'broadcaster_user_id': broadcaster_user_id or self._id,
             'moderator_user_id': moderator_user_id or self._id,
@@ -1659,13 +2063,12 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition,
         )
 
-    @override
     async def automod_message_update(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['1', '2'] = '2',
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'broadcaster_user_id': broadcaster_user_id or self._id,
             'moderator_user_id': moderator_user_id or self._id,
@@ -1677,13 +2080,12 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition,
         )
 
-    @override
     async def automod_settings_update(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['1'] = '1',
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'broadcaster_user_id': broadcaster_user_id or self._id,
             'moderator_user_id': moderator_user_id or self._id,
@@ -1694,13 +2096,12 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition,
         )
 
-    @override
     async def automod_terms_update(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['1'] = '1',
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'broadcaster_user_id': broadcaster_user_id or self._id,
             'moderator_user_id': moderator_user_id or self._id,
@@ -1711,12 +2112,11 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition
         )
 
-    @override
     async def channel_update(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['2'] = '2'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'broadcaster_user_id': broadcaster_user_id or self._id
         }
@@ -1726,13 +2126,12 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition
         )
 
-    @override
     async def channel_chat_clear(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'broadcaster_user_id': broadcaster_user_id or self._id,
             'user_id': user_id or self._id
@@ -1743,13 +2142,12 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition
         )
 
-    @override
     async def channel_chat_clear_user_messages(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'broadcaster_user_id': broadcaster_user_id or self._id,
             'user_id': user_id or self._id
@@ -1760,14 +2158,13 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition
         )
 
-    @override
     async def chat_message(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            user_id: str = MISSING,
             version: Literal['1'] = '1'
 
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'broadcaster_user_id': broadcaster_user_id or self._id,
             'user_id': user_id or self._id
@@ -1778,14 +2175,13 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition
         )
 
-    @override
     async def channel_chat_message_delete(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            user_id: str = MISSING,
             version: Literal['1'] = '1'
 
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'broadcaster_user_id': broadcaster_user_id or self._id,
             'user_id': user_id or self._id
@@ -1796,13 +2192,12 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition
         )
 
-    @override
     async def channel_chat_notification(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'broadcaster_user_id': broadcaster_user_id or self._id,
             'user_id': user_id or self._id
@@ -1813,13 +2208,12 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition
         )
 
-    @override
     async def channel_chat_settings_update(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'broadcaster_user_id': broadcaster_user_id or self._id,
             'user_id': user_id or self._id
@@ -1830,13 +2224,12 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition
         )
 
-    @override
     async def channel_chat_user_message_hold(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'broadcaster_user_id': broadcaster_user_id or self._id,
             'user_id': user_id or self._id
@@ -1847,13 +2240,12 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition
         )
 
-    @override
     async def channel_chat_user_message_update(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'broadcaster_user_id': broadcaster_user_id or self._id,
             'user_id': user_id or self._id
@@ -1864,12 +2256,11 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition
         )
 
-    @override
     async def channel_shared_chat_begin(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'broadcaster_user_id': broadcaster_user_id or self._id
         }
@@ -1879,12 +2270,11 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition
         )
 
-    @override
     async def channel_shared_chat_update(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'broadcaster_user_id': broadcaster_user_id or self._id
         }
@@ -1894,13 +2284,12 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition
         )
 
-    @override
     async def channel_shared_chat_end(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
 
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'broadcaster_user_id': broadcaster_user_id or self._id
         }
@@ -1910,13 +2299,12 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition
         )
 
-    @override
     async def channel_raid(
             self,
-            from_broadcaster_user_id: Optional[str] = None,
-            to_broadcaster_user_id: Optional[str] = None,
+            from_broadcaster_user_id: str = MISSING,
+            to_broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {}
         if from_broadcaster_user_id:
             condition['from_broadcaster_user_id'] = from_broadcaster_user_id
@@ -1928,12 +2316,11 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition
         )
 
-    @override
     async def stream_online(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'broadcaster_user_id': broadcaster_user_id or self._id
         }
@@ -1943,12 +2330,11 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition
         )
 
-    @override
     async def stream_offline(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'broadcaster_user_id': broadcaster_user_id or self._id
         }
@@ -1958,12 +2344,11 @@ class UserEvents(_BaseEvents):
             subscription_condition=condition
         )
 
-    @override
     async def user_update(
             self,
-            user_id: Optional[str] = None,
+            user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         condition = {
             'user_id': user_id or self._id,
         }
@@ -1975,9 +2360,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_bits_use(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel bits use event.
 
@@ -1989,7 +2374,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -2019,7 +2404,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_bits_use_v1(message: Event[ChannelBitsUseEvent]):
+            async def on_channel_bits_use_v1(message: Event[ChannelBitsUse]):
                 ...
         """
         condition = {
@@ -2033,10 +2418,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_follow(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['2'] = '2'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel follow event.
 
@@ -2048,9 +2433,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        moderator_user_id: Optional[str]
+        moderator_user_id: str, Optional
             The moderator user ID. Must match the user ID in the access token.
         version: Literal['2']
             The version number that identifies the definition of the subscription's data.
@@ -2080,7 +2465,7 @@ class UserEvents(_BaseEvents):
         Version 2::
 
             @client.event
-            async def on_channel_follow_v2(message: Event[ChannelFollowEvent]):
+            async def on_channel_follow_v2(message: Event[ChannelFollow]):
                 ...
         """
         condition = {
@@ -2095,9 +2480,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_ad_break_begin(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel ad break begin event.
 
@@ -2109,7 +2494,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -2139,7 +2524,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_ad_break_begin_v1(message: Event[ChannelAdBreakBeginEvent]):
+            async def on_channel_ad_break_begin_v1(message: Event[ChannelAdBreakBegin]):
                 ...
         """
         condition = {
@@ -2153,9 +2538,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_subscribe(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel subscribe event.
 
@@ -2167,7 +2552,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -2197,7 +2582,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_subscribe_v1(message: Event[ChannelSubscribeEvent]):
+            async def on_channel_subscribe_v1(message: Event[ChannelSubscribe]):
                 ...
         """
         condition = {
@@ -2211,10 +2596,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_subscription_end(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
 
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel subscription end event.
 
@@ -2226,7 +2611,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -2256,7 +2641,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_subscription_end_v1(message: Event[ChannelSubscriptionEndEvent]):
+            async def on_channel_subscription_end_v1(message: Event[ChannelSubscriptionEnd]):
                 ...
         """
         condition = {
@@ -2270,10 +2655,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_subscription_gift(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
 
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel subscription gift event.
 
@@ -2285,7 +2670,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -2315,7 +2700,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_subscription_gift_v1(message: Event[ChannelSubscriptionGiftEvent]):
+            async def on_channel_subscription_gift_v1(message: Event[ChannelSubscriptionGift]):
                 ...
         """
         condition = {
@@ -2329,9 +2714,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_subscription_message(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel subscription message event.
 
@@ -2343,7 +2728,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -2373,7 +2758,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_subscription_message_v1(message: Event[ChannelSubscriptionMessageEvent]):
+            async def on_channel_subscription_message_v1(message: Event[ChannelSubscriptionMessage]):
                 ...
         """
         condition = {
@@ -2387,9 +2772,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_cheer(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel cheer event.
 
@@ -2401,7 +2786,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -2431,7 +2816,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_cheer_v1(message: Event[ChannelCheerEvent]):
+            async def on_channel_cheer_v1(message: Event[ChannelCheer]):
                 ...
         """
         condition = {
@@ -2445,9 +2830,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_ban(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel ban event.
 
@@ -2459,7 +2844,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -2489,7 +2874,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_ban_v1(message: Event[ChannelBanEvent]):
+            async def on_channel_ban_v1(message: Event[ChannelBan]):
                 ...
         """
         condition = {
@@ -2503,9 +2888,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_unban(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel unban event.
 
@@ -2517,7 +2902,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -2547,7 +2932,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_unban_v1(message: Event[ChannelUnbanEvent]):
+            async def on_channel_unban_v1(message: Event[ChannelUnban]):
                 ...
         """
         condition = {
@@ -2561,10 +2946,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_unban_request_create(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel unban request create event.
 
@@ -2576,9 +2961,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        moderator_user_id: Optional[str]
+        moderator_user_id: str, Optional
             The moderator user ID. Must match the user ID in the access token.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -2608,7 +2993,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_unban_request_create_v1(message: Event[ChannelUnbanRequestCreateEvent]):
+            async def on_channel_unban_request_create_v1(message: Event[ChannelUnbanRequestCreate]):
                 ...
         """
         condition = {
@@ -2623,10 +3008,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_unban_request_resolve(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel unban request resolve event.
 
@@ -2638,9 +3023,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        moderator_user_id: Optional[str]
+        moderator_user_id: str, Optional
             The moderator user ID. Must match the user ID in the access token.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -2670,7 +3055,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_unban_request_resolve_v1(message: Event[ChannelUnbanRequestResolveEvent]):
+            async def on_channel_unban_request_resolve_v1(message: Event[ChannelUnbanRequestResolve]):
                 ...
         """
         condition = {
@@ -2685,10 +3070,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_moderate(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['1', '2'] = '2'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel moderate event.
 
@@ -2700,9 +3085,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        moderator_user_id: Optional[str]
+        moderator_user_id: str, Optional
             The moderator user ID. Must match the user ID in the access token. Required for version 2.
         version: Literal['1', '2']
             The version number that identifies the definition of the subscription's data.
@@ -2732,13 +3117,13 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_moderate_v1(message: Event[ChannelModerateEventV1]):
+            async def on_channel_moderate_v1(message: Event[ChannelModerate]):
                 ...
 
         Version 2::
 
             @client.event
-            async def on_channel_moderate_v2(message: Event[ChannelModerateEventV2]):
+            async def on_channel_moderate_v2(message: Event[ChannelModerateV2]):
                 ...
         """
         condition = {
@@ -2754,9 +3139,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_moderator_add(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel moderator add event.
 
@@ -2768,7 +3153,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -2798,7 +3183,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_moderator_add_v1(message: Event[ChannelModeratorAddEvent]):
+            async def on_channel_moderator_add_v1(message: Event[ChannelModeratorAdd]):
                 ...
         """
         condition = {
@@ -2812,9 +3197,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_moderator_remove(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel moderator remove event.
 
@@ -2826,7 +3211,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -2856,7 +3241,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_moderator_remove_v1(message: Event[ChannelModeratorRemoveEvent]):
+            async def on_channel_moderator_remove_v1(message: Event[ChannelModeratorRemove]):
                 ...
         """
         condition = {
@@ -2870,9 +3255,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_points_automatic_reward_redemption_add(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1', '2'] = '2'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel points automatic reward redemption add event.
 
@@ -2884,7 +3269,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1', '2']
             The version number that identifies the definition of the subscription's data.
@@ -2915,14 +3300,14 @@ class UserEvents(_BaseEvents):
 
             @client.event
             async def on_channel_points_automatic_reward_redemption_add_v1(
-                message: Event[ChannelPointsAutomaticRewardRedemptionAddEventV1]):
+                message: Event[ChannelPointsAutomaticRewardRedemptionAdd]):
                 ...
 
         Version 2::
 
             @client.event
             async def on_channel_points_automatic_reward_redemption_add_v2(
-                message: Event[ChannelPointsAutomaticRewardRedemptionAddEventV2]):
+                message: Event[ChannelPointsAutomaticRewardRedemptionAddV2]):
                 ...
         """
         condition = {
@@ -2936,9 +3321,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_points_custom_reward_add(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel points custom reward add event.
 
@@ -2950,7 +3335,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -2980,7 +3365,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_points_custom_reward_add_v1(message: Event[ChannelPointsCustomRewardAddEvent]):
+            async def on_channel_points_custom_reward_add_v1(message: Event[ChannelPointsCustomRewardAdd]):
                 ...
         """
         condition = {
@@ -2994,10 +3379,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_points_custom_reward_update(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            reward_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            reward_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel points custom reward update event.
 
@@ -3009,9 +3394,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        reward_id: Optional[str]
+        reward_id: str, Optional
             The reward ID to monitor specific rewards. Optional.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -3041,7 +3426,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_points_custom_reward_update_v1(message: Event[ChannelPointsCustomRewardUpdateEvent]):
+            async def on_channel_points_custom_reward_update_v1(message: Event[ChannelPointsCustomRewardUpdate]):
                 ...
         """
         condition = {
@@ -3057,10 +3442,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_points_custom_reward_remove(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            reward_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            reward_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel points custom reward remove event.
 
@@ -3072,9 +3457,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        reward_id: Optional[str]
+        reward_id: str, Optional
             The reward ID to monitor specific rewards. Optional.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -3104,7 +3489,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_points_custom_reward_remove_v1(message: Event[ChannelPointsCustomRewardRemoveEvent]):
+            async def on_channel_points_custom_reward_remove_v1(message: Event[ChannelPointsCustomRewardRemove]):
                 ...
         """
         condition = {
@@ -3120,10 +3505,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_points_custom_reward_redemption_add(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            reward_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            reward_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel points custom reward redemption add event.
 
@@ -3135,9 +3520,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        reward_id: Optional[str]
+        reward_id: str, Optional
             The reward ID to monitor specific rewards. Optional.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -3168,7 +3553,7 @@ class UserEvents(_BaseEvents):
 
             @client.event
             async def on_channel_points_custom_reward_redemption_add_v1(
-                message: Event[ChannelPointsCustomRewardRedemptionAddEvent]):
+                message: Event[ChannelPointsCustomRewardRedemptionAdd]):
                 ...
         """
         condition = {
@@ -3184,10 +3569,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_points_custom_reward_redemption_update(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            reward_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            reward_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel points custom reward redemption update event.
 
@@ -3199,9 +3584,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        reward_id: Optional[str]
+        reward_id: str, Optional
             The reward ID to monitor specific rewards. Optional.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -3232,7 +3617,7 @@ class UserEvents(_BaseEvents):
 
             @client.event
             async def on_channel_points_custom_reward_redemption_update_v1(
-                message: Event[ChannelPointsCustomRewardRedemptionUpdateEvent]):
+                message: Event[ChannelPointsCustomRewardRedemptionUpdate]):
                 ...
         """
         condition = {
@@ -3248,9 +3633,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_poll_begin(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1',
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel poll begin event.
 
@@ -3262,7 +3647,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -3292,7 +3677,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_poll_begin_v1(message: Event[ChannelPollBeginEvent]):
+            async def on_channel_poll_begin_v1(message: Event[ChannelPollBegin]):
                 ...
         """
         condition = {
@@ -3306,9 +3691,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_poll_progress(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel poll progress event.
 
@@ -3320,7 +3705,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -3350,7 +3735,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_poll_progress_v1(message: Event[ChannelPollProgressEvent]):
+            async def on_channel_poll_progress_v1(message: Event[ChannelPollProgress]):
                 ...
         """
         condition = {
@@ -3364,9 +3749,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_poll_end(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel poll end event.
 
@@ -3378,7 +3763,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -3408,7 +3793,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_poll_end_v1(message: Event[ChannelPollEndEvent]):
+            async def on_channel_poll_end_v1(message: Event[ChannelPollEnd]):
                 ...
         """
         condition = {
@@ -3422,9 +3807,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_prediction_begin(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel prediction begin event.
 
@@ -3436,7 +3821,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -3466,7 +3851,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_prediction_begin_v1(message: Event[ChannelPredictionBeginEvent]):
+            async def on_channel_prediction_begin_v1(message: Event[ChannelPredictionBegin]):
                 ...
         """
         condition = {
@@ -3480,9 +3865,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_prediction_progress(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel prediction progress event.
 
@@ -3494,7 +3879,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -3524,7 +3909,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_prediction_progress_v1(message: Event[ChannelPredictionProgressEvent]):
+            async def on_channel_prediction_progress_v1(message: Event[ChannelPredictionProgress]):
                 ...
         """
         condition = {
@@ -3538,9 +3923,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_prediction_lock(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel prediction lock event.
 
@@ -3552,7 +3937,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -3582,7 +3967,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_prediction_lock_v1(message: Event[ChannelPredictionLockEvent]):
+            async def on_channel_prediction_lock_v1(message: Event[ChannelPredictionLock]):
                 ...
         """
         condition = {
@@ -3596,9 +3981,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_prediction_end(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel prediction end event.
 
@@ -3610,7 +3995,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -3640,7 +4025,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_prediction_end_v1(message: Event[ChannelPredictionEndEvent]):
+            async def on_channel_prediction_end_v1(message: Event[ChannelPredictionEnd]):
                 ...
         """
         condition = {
@@ -3654,10 +4039,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_suspicious_user_message(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel suspicious user message event.
 
@@ -3669,9 +4054,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        moderator_user_id: Optional[str]
+        moderator_user_id: str, Optional
             The moderator user ID. Must match the user ID in the access token.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -3701,7 +4086,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_suspicious_user_message_v1(message: Event[ChannelSuspiciousUserMessageEvent]):
+            async def on_channel_suspicious_user_message_v1(message: Event[ChannelSuspiciousUserMessage]):
                 ...
         """
         condition = {
@@ -3716,10 +4101,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_suspicious_user_update(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel suspicious user update event.
 
@@ -3731,9 +4116,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        moderator_user_id: Optional[str]
+        moderator_user_id: str, Optional
             The moderator user ID. Must match the user ID in the access token.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -3763,7 +4148,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_suspicious_user_update_v1(message: Event[ChannelSuspiciousUserUpdateEvent]):
+            async def on_channel_suspicious_user_update_v1(message: Event[ChannelSuspiciousUserUpdate]):
                 ...
         """
         condition = {
@@ -3778,9 +4163,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_vip_add(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel vip add event.
 
@@ -3792,7 +4177,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -3822,7 +4207,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_vip_add_v1(message: Event[ChannelVipAddEvent]):
+            async def on_channel_vip_add_v1(message: Event[ChannelVIPAdd]):
                 ...
         """
         condition = {
@@ -3836,9 +4221,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_vip_remove(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel vip remove event.
 
@@ -3850,7 +4235,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -3880,7 +4265,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_vip_remove_v1(message: Event[ChannelVipRemoveEvent]):
+            async def on_channel_vip_remove_v1(message: Event[ChannelVIPRemove]):
                 ...
         """
         condition = {
@@ -3894,10 +4279,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_warning_acknowledge(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel warning acknowledge event.
 
@@ -3909,9 +4294,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        moderator_user_id: Optional[str]
+        moderator_user_id: str, Optional
             The moderator user ID. Must match the user ID in the access token.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -3941,7 +4326,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_warning_acknowledge_v1(message: Event[ChannelWarningAcknowledgeEvent]):
+            async def on_channel_warning_acknowledge_v1(message: Event[ChannelWarningAcknowledge]):
                 ...
         """
         condition = {
@@ -3956,10 +4341,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_warning_send(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel warning send event.
 
@@ -3971,9 +4356,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        moderator_user_id: Optional[str]
+        moderator_user_id: str, Optional
             The moderator user ID. Must match the user ID in the access token.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -4003,7 +4388,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_warning_send_v1(message: Event[ChannelWarningSendEvent]):
+            async def on_channel_warning_send_v1(message: Event[ChannelWarningSend]):
                 ...
         """
         condition = {
@@ -4018,9 +4403,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_charity_campaign_donate(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel charity campaign donate event.
 
@@ -4032,7 +4417,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -4062,7 +4447,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_charity_donate_v1(message: Event[ChannelCharityCampaignDonationEvent]):
+            async def on_channel_charity_campaign_donate_v1(message: Event[ChannelCharityCampaignDonate]):
                 ...
         """
         condition = {
@@ -4076,9 +4461,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_charity_campaign_start(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel charity campaign start event.
 
@@ -4090,7 +4475,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -4120,7 +4505,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_charity_start_v1(message: Event[ChannelCharityCampaignStartEvent]):
+            async def on_channel_charity_campaign_start_v1(message: Event[ChannelCharityCampaignStart]):
                 ...
         """
         condition = {
@@ -4134,9 +4519,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_charity_campaign_progress(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel charity campaign progress event.
 
@@ -4148,7 +4533,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -4178,7 +4563,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_charity_progress_v1(message: Event[ChannelCharityCampaignProgressEvent]):
+            async def on_channel_charity_campaign_progress_v1(message: Event[ChannelCharityCampaignProgress]):
                 ...
         """
         condition = {
@@ -4192,9 +4577,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_charity_campaign_stop(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel charity campaign stop event.
 
@@ -4206,7 +4591,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -4236,7 +4621,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_charity_stop_v1(message: Event[ChannelCharityCampaignStopEvent]):
+            async def on_channel_charity_campaign_stop_v1(message: Event[ChannelCharityCampaignStop]):
                 ...
         """
         condition = {
@@ -4252,7 +4637,7 @@ class UserEvents(_BaseEvents):
             self,
             extension_client_id: str,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to extension bits transaction create event.
 
@@ -4294,7 +4679,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_extension_bits_transaction_create_v1(message: Event[ExtensionBitsTransactionCreateEvent]):
+            async def on_extension_bits_transaction_create_v1(message: Event[ExtensionBitsTransactionCreate]):
                 ...
         """
         condition = {
@@ -4308,10 +4693,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_goal_begin(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
 
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel goal begin event.
 
@@ -4323,7 +4708,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -4353,7 +4738,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_goal_begin_v1(message: Event[ChannelGoalBeginEvent]):
+            async def on_channel_goal_begin_v1(message: Event[ChannelGoalBegin]):
                 ...
         """
         condition = {
@@ -4367,10 +4752,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_goal_progress(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
 
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel goal progress event.
 
@@ -4382,7 +4767,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -4412,7 +4797,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_goal_progress_v1(message: Event[ChannelGoalProgressEvent]):
+            async def on_channel_goal_progress_v1(message: Event[ChannelGoalProgress]):
                 ...
         """
         condition = {
@@ -4426,9 +4811,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_goal_end(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel goal end event.
 
@@ -4440,7 +4825,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -4470,7 +4855,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_goal_end_v1(message: Event[ChannelGoalEndEvent]):
+            async def on_channel_goal_end_v1(message: Event[ChannelGoalEnd]):
                 ...
         """
         condition = {
@@ -4484,9 +4869,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_hype_train_begin(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['2'] = '2'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel hype train begin event.
 
@@ -4498,7 +4883,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -4525,10 +4910,10 @@ class UserEvents(_BaseEvents):
 
         Examples
         --------
-        Version 1::
+        Version 2::
 
             @client.event
-            async def on_channel_hype_train_begin_v2(message: Event[Dict[str, Any]]):
+            async def on_channel_hype_train_begin_v2_raw(message: Event[dict[str, Any]]):
                 ...
         """
         condition = {
@@ -4542,9 +4927,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_hype_train_progress(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['2'] = '2'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel hype train progress event.
 
@@ -4556,7 +4941,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['2']
             The version number that identifies the definition of the subscription's data.
@@ -4586,7 +4971,7 @@ class UserEvents(_BaseEvents):
         Version 2::
 
             @client.event
-            async def on_channel_hype_train_progress_v2(message: Event[Dict[str, Any]]):
+            async def on_channel_hype_train_progress_v2_raw(message: Event[dict[str, Any]]):
                 ...
         """
         condition = {
@@ -4600,9 +4985,9 @@ class UserEvents(_BaseEvents):
 
     async def channel_hype_train_end(
             self,
-            broadcaster_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
             version: Literal['2'] = '2'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel hype train end event.
 
@@ -4614,7 +4999,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
         version: Literal['2']
             The version number that identifies the definition of the subscription's data.
@@ -4644,7 +5029,7 @@ class UserEvents(_BaseEvents):
         Version 2::
 
             @client.event
-            async def on_channel_hype_train_end_v2(message: Event[Dict[str, Any]]):
+            async def on_channel_hype_train_end_v2_raw(message: Event[dict[str, Any]]):
                 ...
         """
         condition = {
@@ -4658,10 +5043,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_shield_mode_begin(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel shield mode begin event.
 
@@ -4673,9 +5058,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        moderator_user_id: Optional[str]
+        moderator_user_id: str, Optional
             The moderator user ID. Must match the user ID in the access token.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -4705,7 +5090,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_shield_mode_begin_v1(message: Event[ChannelShieldModeBeginEvent]):
+            async def on_channel_shield_mode_begin_v1(message: Event[ChannelShieldModeBegin]):
                 ...
         """
         condition = {
@@ -4720,10 +5105,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_shield_mode_end(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel shield mode end event.
 
@@ -4735,9 +5120,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        moderator_user_id: Optional[str]
+        moderator_user_id: str, Optional
             The moderator user ID. Must match the user ID in the access token.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -4767,7 +5152,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_shield_mode_end_v1(message: Event[ChannelShieldModeEndEvent]):
+            async def on_channel_shield_mode_end_v1(message: Event[ChannelShieldModeEnd]):
                 ...
         """
         condition = {
@@ -4782,10 +5167,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_shoutout_create(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel shoutout create event.
 
@@ -4797,9 +5182,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        moderator_user_id: Optional[str]
+        moderator_user_id: str, Optional
             The moderator user ID. Must match the user ID in the access token.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -4829,7 +5214,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_shoutout_create_v1(message: Event[ChannelShoutoutCreateEvent]):
+            async def on_channel_shoutout_create_v1(message: Event[ChannelShoutoutCreate]):
                 ...
         """
         condition = {
@@ -4844,10 +5229,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_shoutout_receive(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel shoutout receive event.
 
@@ -4859,9 +5244,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        moderator_user_id: Optional[str]
+        moderator_user_id: str, Optional
             The moderator user ID. Must match the user ID in the access token.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -4891,7 +5276,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_channel_shoutout_receive_v1(message: Event[ChannelShoutoutReceiveEvent]):
+            async def on_channel_shoutout_receive_v1(message: Event[ChannelShoutoutReceive]):
                 ...
         """
         condition = {
@@ -4906,10 +5291,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_guest_star_session_begin(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['beta'] = 'beta'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel guest star session begin event (beta).
 
@@ -4924,9 +5309,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        moderator_user_id: Optional[str]
+        moderator_user_id: str, Optional
             The moderator user ID. Must match the user ID in the access token.
         version: Literal['beta']
             The version number that identifies the definition of the subscription's data.
@@ -4956,7 +5341,7 @@ class UserEvents(_BaseEvents):
         Beta::
 
             @client.event
-            async def on_channel_guest_star_session_begin_beta(message: Event[Dict[str, Any]]):
+            async def on_channel_guest_star_session_begin_vbeta_raw(message: Event[dict[str, Any]]):
                 ...
         """
         condition = {
@@ -4971,10 +5356,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_guest_star_session_end(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['beta'] = 'beta'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel guest star session end event (beta).
 
@@ -4992,9 +5377,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        moderator_user_id: Optional[str]
+        moderator_user_id: str, Optional
             The moderator user ID. Must match the user ID in the access token.
         version: Literal['beta']
             The version number that identifies the definition of the subscription's data.
@@ -5024,7 +5409,7 @@ class UserEvents(_BaseEvents):
         Beta::
 
             @client.event
-            async def on_channel_guest_star_session_end_beta(message: Event[Dict[str, Any]]):
+            async def on_channel_guest_star_session_end_vbeta_raw(message: Event[dict[str, Any]]):
                 ...
         """
         condition = {
@@ -5039,10 +5424,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_guest_star_guest_update(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['beta'] = 'beta'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel guest star guest update event (beta).
 
@@ -5058,9 +5443,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        moderator_user_id: Optional[str]
+        moderator_user_id: str, Optional
             The moderator user ID. Must match the user ID in the access token.
         version: Literal['beta']
             The version number that identifies the definition of the subscription's data.
@@ -5090,7 +5475,7 @@ class UserEvents(_BaseEvents):
         Beta::
 
             @client.event
-            async def on_channel_guest_star_guest_update_beta(message: Event[Dict[str, Any]]):
+            async def on_channel_guest_star_guest_update_vbeta_raw(message: Event[dict[str, Any]]):
                 ...
         """
         condition = {
@@ -5105,10 +5490,10 @@ class UserEvents(_BaseEvents):
 
     async def channel_guest_star_settings_update(
             self,
-            broadcaster_user_id: Optional[str] = None,
-            moderator_user_id: Optional[str] = None,
+            broadcaster_user_id: str = MISSING,
+            moderator_user_id: str = MISSING,
             version: Literal['beta'] = 'beta'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to channel guest star settings update event (beta).
 
@@ -5123,9 +5508,9 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        broadcaster_user_id: Optional[str]
+        broadcaster_user_id: str, Optional
             The broadcaster user ID for the channel to monitor.
-        moderator_user_id: Optional[str]
+        moderator_user_id: str, Optional
             The moderator user ID. Must match the user ID in the access token.
         version: Literal['beta']
             The version number that identifies the definition of the subscription's data.
@@ -5155,7 +5540,7 @@ class UserEvents(_BaseEvents):
         Beta::
 
             @client.event
-            async def on_channel_guest_star_settings_update_beta(message: Event[Dict[str, Any]]):
+            async def on_channel_guest_star_settings_update_vbeta_raw(message: Event[dict[str, Any]]):
                 ...
         """
         condition = {
@@ -5170,9 +5555,9 @@ class UserEvents(_BaseEvents):
 
     async def user_whisper_message(
             self,
-            user_id: Optional[str] = None,
+            user_id: str = MISSING,
             version: Literal['1'] = '1'
-    ) -> Subscription:
+    ) -> EventSubSubscription:
         """
         Subscribe to user whisper message event.
 
@@ -5184,7 +5569,7 @@ class UserEvents(_BaseEvents):
 
         Parameters
         ----------
-        user_id: Optional[str]
+        user_id: str, Optional
             The user ID to monitor.
         version: Literal['1']
             The version number that identifies the definition of the subscription's data.
@@ -5214,7 +5599,7 @@ class UserEvents(_BaseEvents):
         Version 1::
 
             @client.event
-            async def on_user_whisper_message_v1(message: Event[UserWhisperMessageEvent]):
+            async def on_user_whisper_message_v1(message: Event[UserWhisperMessage]):
                 ...
         """
         condition = {

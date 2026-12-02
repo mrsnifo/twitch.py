@@ -41,26 +41,27 @@ asyncio.run(main())
 
 ## Client App Example
 ```python
-from twitch.eventsub import ClientApp, Event, ChannelChatMessageEvent
+from twitch.eventsub import ClientApp, Event, ChannelChatMessage
 
 client = ClientApp('CLIENT_ID', 'CLIENT_SECRET')
 
 @client.event
-async def on_chat_message_v1(message: Event[ChannelChatMessageEvent]):
-    print(message.event.message)
+async def on_chat_message_v1(message: Event[ChannelChatMessage]):
+    event = message.payload.event
+    print(event.message.text)
 
 @client.event
 async def on_ready():
-    user = await client.add_user('ACCESS_TOKEN')
-    await client.eventsub.channel_chat_message(broadcaster_user_id=user.id, user_id=user.id)
+    user = await client.add_user('ACCESS_TOKEN', 'REFRESH_TOKEN')
+    await client.eventsub.chat_message(broadcaster_user_id=user.id, user_id=user.id)
 
 # Uses availability-based shard selection. For multi-sharding use MultiShardClientApp.
-client.run('CONDUIT_ID', shard_ids=(0,))
+client.run('CONDUIT_ID', shard_ids=[0])
 ```
 
 ## Client User Example
 ```python
-from twitch.eventsub import ClientUser, Event, ChannelFollowEvent
+from twitch.eventsub import ClientUser, Event, ChannelFollow
 
 client = ClientUser('CLIENT_ID', 'CLIENT_SECRET')
 
@@ -70,8 +71,9 @@ async def on_ready():
     await client.eventsub.channel_follow()
 
 @client.event
-async def on_channel_follow_v2(message: Event[ChannelFollowEvent]):
-    print(f'{message.event.user.name} just followed!')
+async def on_channel_follow_v2(message: Event[ChannelFollow]):
+    event = message.payload.event
+    print(f'{event.user.name} just followed!')
 
 client.run('ACCESS_TOKEN')
 ```

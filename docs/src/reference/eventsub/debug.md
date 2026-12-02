@@ -49,14 +49,14 @@ You should see output similar to:
 Use `ClientUser` and pass the mock WebSocket URL to the `start()` or `run()` method:
 
 ```python
-from twitch.eventsub import ClientUser, Event, ChannelFollowEvent
+from twitch.eventsub import ClientUser, Event, ChannelFollow
 from logging import DEBUG
 
 
 client = ClientUser('CLIENT_ID', 'CLIENT_SECRET')
 
 @client.event
-async def on_channel_follow_v2(message: Event[ChannelFollowEvent]):
+async def on_channel_follow_v2(message: Event[ChannelFollow]):
     ...
 
 @client.event
@@ -67,7 +67,8 @@ async def on_ready():
 client.run(
     access_token='YOUR_USER_ACCESS_TOKEN',
     refresh_token='YOUR_REFRESH_TOKEN',  # Optional
-    mock_url='ws://127.0.0.1:8080/ws',
+    mock_http_url='http://127.0.0.1:8080/',
+    mock_gateway_url='ws://127.0.0.1:8080/ws',
     log_level=DEBUG
 )
 ```

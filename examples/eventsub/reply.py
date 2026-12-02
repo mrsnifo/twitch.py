@@ -1,12 +1,12 @@
-from twitch.eventsub import ClientUser, Event, ChannelChatMessageEvent
+from twitch.eventsub import ClientUser, Event, ChannelChatMessage
 
 
 client = ClientUser('CLIENT_ID', 'CLIENT_SECRET')
 
 @client.event
-async def on_chat_message_v1(message: Event[ChannelChatMessageEvent]):
+async def on_chat_message_v1(message: Event[ChannelChatMessage]):
     """Handle incoming chat messages and respond to commands"""
-    event = message.event
+    event = message.payload.event
 
     # Prevent bot from responding to its own messages (avoid loops)
     if event.chatter.id == client.user.id:

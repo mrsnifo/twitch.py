@@ -1,7 +1,7 @@
 """
 The MIT License (MIT)
 
-Copyright (c) 2026-present mrsnifo
+Copyright (c) 2026-present Snifo
 
 Permission is hereby granted, free of charge, to any person obtaining a
 copy of this software and associated documentation files (the "Software"),
@@ -24,7 +24,7 @@ DEALINGS IN THE SOFTWARE.
 
 from __future__ import annotations
 
-from typing import Any, Optional, Callable, TYPE_CHECKING, Tuple, Type, NamedTuple
+from typing import Any, Callable, TYPE_CHECKING, List
 from ..errors import HTTPException, NotFound, Unauthorized, BadRequest
 from .gateway import EventSubWebSocket, ReconnectWebSocket
 from .errors import ConnectionClosed, ShardError
@@ -38,7 +38,7 @@ __all__ = ('Shard', 'MultiShardClientApp')
 
 _logger = logging.getLogger(__name__)
 
-class _QueueItem(NamedTuple):
+class _QueueItem:
     """
     Queue item for shard event communication.
 
@@ -54,24 +54,27 @@ class _QueueItem(NamedTuple):
         * 1 - reconnect: Reconnect the shard
         * 2 - terminate: Terminate shard with error
         * 3 - clean_close: Clean shutdown
-    shard: Optional[Shard]
+    shard: Shard | None
         The shard instance associated with this event, or None for app-level events.
-    error: Optional[Exception], default None
+    error: Exception | None, default None
         Exception instance if the event was triggered by an error.
 
     Attributes
     ----------
     status: int
         The event status code.
-    shard: Optional[Shard]
+    shard: Shard | None
         The shard instance associated with this event, or None for app-level events.
-    error: Optional[Exception]
+    error: Exception | None
         The associated error, if any.
     """
 
-    status: int
-    shard: Optional[Shard]
-    error: Optional[Exception]
+    __slots__ = ('status', 'shard', 'error')
+
+    def __init__(self, status: int, shard: Shard | None, error: Exception | None = None) -> None:
+        self.status: int = status
+        self.shard: Shard | None = shard
+        self.error: Exception | None = error
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, _QueueItem):
@@ -125,8 +128,8 @@ class Shard:
         self._queue_put: Callable[[_QueueItem], None] = queue_put
         self._reconnect = reconnect
         self._backoff: utils.ExponentialBackoff = utils.ExponentialBackoff()
-        self._task: Optional[asyncio.Task] = None
-        self._handled_exceptions: Tuple[Type[Exception], ...] = (
+        self._task: asyncio.Task | None = None
+        self._handled_exceptions: tuple[type[Exception], ...] = (
             OSError,
             HTTPException,
             ConnectionClosed,
@@ -176,14 +179,14 @@ class Shard:
         self._cancel_task()
         await self.ws.close(code=1000)
 
-    async def reconnect(self, gateway: Optional[str] = None) -> None:
+    async def reconnect(self, gateway: str = utils.MISSING) -> None:
         """
         Reconnect the shard to a new or existing WebSocket gateway.
 
         Parameters
         ----------
-        gateway: Optional[str]
-            Specific gateway URL to reconnect to. If None, uses the default gateway.
+        gateway: str, Optional
+            Specific gateway URL to reconnect to. If MISSING, uses the default gateway.
         """
         self._cancel_task()
         try:
@@ -273,10 +276,10 @@ class MultiShardClientApp(ClientApp):
     ----------
     client_id: str
         The application's unique client identifier.
-    shard_connect_timeout: Optional[float]
-        Timeout in seconds for individual shard connections.
     client_secret: str
         The application's client secret for secure authentication.
+    shard_connect_timeout: float | None
+        Timeout in seconds for individual shard connections.
     **kwargs: Any
         Additional configuration options passed to the parent ClientApp.
     """
@@ -284,19 +287,26 @@ class MultiShardClientApp(ClientApp):
     if TYPE_CHECKING:
         __queue: asyncio.Queue[_QueueItem]
 
-    def __init__(self, client_id: str, client_secret: str, **kwargs: Any) -> None:
-        self.shard_connect_timeout: Optional[float] = kwargs.pop('shard_connect_timeout', 180.0)
+    def __init__(
+            self,
+            client_id: str,
+            client_secret: str,
+            *,
+            shard_connect_timeout: float | None = 180.0,
+            **kwargs: Any,
+    ) -> None:
+        self.shard_connect_timeout: float | None = shard_connect_timeout
         super().__init__(client_id, client_secret, **kwargs)
         self.__shards = {}
 
     @property
-    def shards(self) -> Tuple[Shard, ...]:
+    def shards(self) -> tuple[Shard, ...]:
         """
         Get all active shard instances.
 
         Returns
         -------
-        Tuple[Shard, ...]
+        tuple[Shard, ...]
             Read-only tuple containing all currently managed shard instances.
             Shards are ordered by their creation time, not shard ID.
         """
@@ -306,7 +316,7 @@ class MultiShardClientApp(ClientApp):
         super()._async_setup()
         self.__queue: asyncio.Queue[_QueueItem] = asyncio.Queue()
 
-    def get_shard(self, shard_id: int, /) -> Optional[Shard]:
+    def get_shard(self, shard_id: int, /) -> Shard | None:
         """
         Get a specific shard by its ID.
 
@@ -317,7 +327,7 @@ class MultiShardClientApp(ClientApp):
 
         Returns
         -------
-        Optional[Shard]
+        Shard | None
             The shard instance if found, None if no shard exists with the given ID.
         """
         try:
@@ -380,7 +390,7 @@ class MultiShardClientApp(ClientApp):
         ret.launch()
         return None
 
-    async def launch_shards(self, conduit_id: str, shard_ids: Tuple[int, ...], *, reconnect: bool) -> None:
+    async def launch_shards(self, conduit_id: str, shard_ids: List[int], *, reconnect: bool) -> None:
         """
         Launch multiple shard connections sequentially.
 
@@ -388,8 +398,8 @@ class MultiShardClientApp(ClientApp):
         ----------
         conduit_id: str
             The conduit ID to register all shards with.
-        shard_ids: Tuple[int, ...]
-            Tuple of shard IDs to launch.
+        shard_ids: List[int]
+            List of shard IDs to launch.
         reconnect: bool
             Whether shards should attempt automatic reconnection.
         """
@@ -399,7 +409,7 @@ class MultiShardClientApp(ClientApp):
         for shard_id in shard_ids:
             await self.launch_shard(conduit_id, shard_id, reconnect=reconnect)
 
-    async def connect(self, conduit_id: str, *, shard_ids: Tuple[int, ...], reconnect: bool = True) -> None:
+    async def connect(self, conduit_id: str, *, shard_ids: List[int], reconnect: bool = True) -> None:
         """
         Connect to Twitch EventSub with multiple shards.
 
@@ -414,8 +424,8 @@ class MultiShardClientApp(ClientApp):
         ----------
         conduit_id: str
             The conduit ID for event subscriptions.
-        shard_ids: Tuple[int, ...]
-            Tuple of shard IDs to create connections for.
+        shard_ids: List[int]
+            List of shard IDs to create connections for.
         reconnect: bool
             Whether shards should automatically reconnect on failures.
 

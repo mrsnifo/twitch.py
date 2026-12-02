@@ -1,4 +1,4 @@
-from twitch.eventsub import ClientApp, Event, StreamOnlineEvent, StreamOfflineEvent
+from twitch.eventsub import ClientApp, Event, StreamOnline, StreamOffline
 
 
 class LiveAlert(ClientApp):
@@ -6,19 +6,19 @@ class LiveAlert(ClientApp):
         super().__init__(client_id, client_secret)
         self.bot = None
 
-    async def on_stream_online_v1(self, message: Event[StreamOnlineEvent]):
+    async def on_stream_online_v1(self, message: Event[StreamOnline]):
         """Send message when streamer goes live."""
         await self.application.send_chat_message(
             sender_id=self.bot.id,
-            broadcaster_id=message.event.broadcaster.id,
+            broadcaster_id=message.payload.event.broadcaster.id,
             message="Stream is now live!"
         )
 
-    async def on_stream_offline_v1(self, message: Event[StreamOfflineEvent]):
+    async def on_stream_offline_v1(self, message: Event[StreamOffline]):
         """Send message when streamer goes offline."""
         await self.application.send_chat_message(
             sender_id=self.bot.id,
-            broadcaster_id=message.event.broadcaster.id,
+            broadcaster_id=message.payload.event.broadcaster.id,
             message="Stream has ended. Thanks for watching!"
         )
 

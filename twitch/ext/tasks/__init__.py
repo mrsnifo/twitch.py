@@ -1,7 +1,7 @@
 """
 The MIT License (MIT)
 
-Copyright (c) 2026-present mrsnifo
+Copyright (c) 2026-present Snifo
 
 Permission is hereby granted, free of charge, to any person obtaining a
 copy of this software and associated documentation files (the "Software"),
@@ -24,7 +24,7 @@ DEALINGS IN THE SOFTWARE.
 
 from __future__ import annotations
 
-from typing import Callable, Any, Dict, List, Coroutine, TypeVar, Optional, Union
+from typing import Callable, Any, Dict, List, Coroutine, TypeVar, Union
 import asyncio
 import inspect
 import time
@@ -34,6 +34,8 @@ __all__ = ('Loop', 'loop')
 T = TypeVar('T', bound=Callable[..., Coroutine[Any, Any, None]])
 
 import logging
+from ...utils import MISSING
+
 _logger = logging.getLogger(__name__)
 
 
@@ -42,28 +44,28 @@ class Loop:
 
     def __init__(self,
                  coro: Callable[..., Coroutine[Any, Any, None]],
-                 seconds: Optional[float] = None,
-                 minutes: Optional[float] = None,
-                 hours: Optional[float] = None,
-                 count: Optional[int] = None,
-                 name: Optional[str] = None,
+                 seconds: float = MISSING,
+                 minutes: float = MISSING,
+                 hours: float = MISSING,
+                 count: int = MISSING,
+                 name: str = MISSING,
                  max_catchup: int = 5) -> None:
         # Validate timing parameters
         timing_params = [seconds, minutes, hours]
-        provided_params = [p for p in timing_params if p is not None]
+        provided_params = [p for p in timing_params if p is not MISSING]
 
         if len(provided_params) != 1:
             raise ValueError("Exactly one of seconds, minutes, or hours must be provided")
 
-        if seconds is not None:
+        if seconds is not MISSING:
             if seconds <= 0:
                 raise ValueError("seconds must be positive")
             calculated_interval = seconds
-        elif minutes is not None:
+        elif minutes is not MISSING:
             if minutes <= 0:
                 raise ValueError("minutes must be positive")
             calculated_interval = minutes * 60
-        elif hours is not None:
+        elif hours is not MISSING:
             if hours <= 0:
                 raise ValueError("hours must be positive")
             calculated_interval = hours * 3600
@@ -85,16 +87,16 @@ class Loop:
         self._running = False
         self._paused = False
         self._stopping = False
-        self._task: Optional[asyncio.Task] = None
+        self._task: asyncio.Task | None = None
         self._execution_count = 0
         self._start_time = 0.0
         self._pause_time = 0.0
         self._total_pause_time = 0.0
 
-        self._on_start: Optional[Callable[[], Coroutine[Any, Any, None]]] = None
-        self._on_stop: Optional[Callable[[], Coroutine[Any, Any, None]]] = None
-        self._on_before_execution: Optional[Callable[[int], Coroutine[Any, Any, None]]] = None
-        self._on_error: Optional[Callable[[Exception, int], Coroutine[Any, Any, None]]] = None
+        self._on_start: Callable[[], Coroutine[Any, Any, None]] | None = None
+        self._on_stop: Callable[[], Coroutine[Any, Any, None]] | None = None
+        self._on_before_execution: Callable[[int], Coroutine[Any, Any, None]] | None = None
+        self._on_error: Callable[[Exception, int], Coroutine[Any, Any, None]] | None = None
 
         self._skip_next = False
         self._priority_queue: List[Callable[..., Coroutine[Any, Any, None]]] = []
@@ -218,13 +220,13 @@ class Loop:
             self._paused = True
             self._pause_time = time.perf_counter()
 
-    def resume(self) -> Optional[asyncio.Task]:
+    def resume(self) -> asyncio.Task | None:
         """
         Resume the loop from a paused state.
 
         Returns
         -------
-        Optional[asyncio.Task]
+        asyncio.Task | None
             The task running the loop, or None if not paused.
         """
         if self._paused:
@@ -486,13 +488,13 @@ class Loop:
         }
 
 
-def loop(func: Optional[T] = None,
+def loop(func: T = MISSING,
          *,
-         seconds: Optional[float] = None,
-         minutes: Optional[float] = None,
-         hours: Optional[float] = None,
-         count: Optional[int] = None,
-         name: Optional[str] = None,
+         seconds: float = MISSING,
+         minutes: float = MISSING,
+         hours: float = MISSING,
+         count: int = MISSING,
+         name: str = MISSING,
          max_catchup: int = 5
          ) -> Union[Loop, Callable[[T], Loop]]:
     """
@@ -505,17 +507,17 @@ def loop(func: Optional[T] = None,
 
     Parameters
     ----------
-    func: Optional[T]
+    func: T, Optional
         The function to decorate.
-    seconds: Optional[float]
+    seconds: float, Optional
         Interval in seconds between executions.
-    minutes: Optional[float]
+    minutes: float, Optional
         Interval in minutes between executions.
-    hours: Optional[float]
+    hours: float, Optional
         Interval in hours between executions.
-    count: Optional[int]
-        Maximum number of executions. If None, loop runs indefinitely.
-    name: Optional[str]
+    count: int, Optional
+        Maximum number of executions. If MISSING, loop runs indefinitely.
+    name: str, Optional
         Custom name for the loop.
     max_catchup: int
         Maximum number of catch-up executions in one cycle.
@@ -557,7 +559,7 @@ def loop(func: Optional[T] = None,
         process_user.start("123456", "streamer_name")
     """
     timing_params = [seconds, minutes, hours]
-    provided_params = [p for p in timing_params if p is not None]
+    provided_params = [p for p in timing_params if p is not MISSING]
 
     if len(provided_params) != 1:
         raise ValueError("Exactly one of seconds, minutes, or hours must be provided")
@@ -587,7 +589,7 @@ def loop(func: Optional[T] = None,
             max_catchup=max_catchup
         )
 
-    if func is not None:
+    if func is not MISSING:
         return decorator(func)
 
     return decorator

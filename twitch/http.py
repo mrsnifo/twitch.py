@@ -1,7 +1,7 @@
 """
 The MIT License (MIT)
 
-Copyright (c) 2026-present mrsnifo
+Copyright (c) 2026-present Snifo
 
 Permission is hereby granted, free of charge, to any person obtaining a
 copy of this software and associated documentation files (the "Software"),
@@ -24,9 +24,10 @@ DEALINGS IN THE SOFTWARE.
 
 from __future__ import annotations
 
-from typing import (TypeVar, Coroutine, Dict, Tuple, TYPE_CHECKING, List, Optional, Any, AsyncIterator, Callable,
-                    Awaitable, Set, ClassVar)
-from . import utils, __version__, __url__
+from typing import (TypeVar, Coroutine, Dict, Tuple, TYPE_CHECKING, Any, AsyncIterator, Callable,
+                    Awaitable, ClassVar, Generator, Generic, List)
+from twitch import utils, __version__, __url__
+from .utils import MISSING
 from urllib.parse import urlencode
 from types import MappingProxyType
 import aiohttp
@@ -48,15 +49,82 @@ from .errors import (
 )
 
 if TYPE_CHECKING:
-    from .types.helix import EventsubSubscription, Data, DataL, PData, EmoteData
-    from .types.tokens import ClientCredentials, ValidateToken, DeviceCode, Token
-    from .types import helix
+    from collections.abc import Iterable
+    from .types.tokens import (AppAccessTokenDict, UserAccessTokenDict,
+                               DeviceAuthorizationDict, ValidateTokenDict)
+    from .types.api.ads import AdScheduleDict, AdSnoozeDict, CommercialDict
+    from .types.api.analytics import AnalyticsResponseDict, ExtensionAnalyticsDict, GameAnalyticsDict
+    from .types.api.bits import BitsLeaderboardDict, CheermoteDict, ExtensionTransactionDict
+    from .types.api.ccls import ContentClassificationLabelDict
+    from .types.api.channel_points import CustomRewardDict, CustomRewardRedemptionDict
+    from .types.api.channels import (
+        ChannelEditorDict,
+        ChannelFollowerDict,
+        ChannelInformationDict,
+        FollowedChannelDict,
+    )
+    from .types.api.charity import CharityCampaignDict, CharityDonationDict
+    from .types.api.chat import (
+        ChatBadgeSetDict,
+        ChatSettingsDict,
+        ChatterDict,
+        EmoteDataDict,
+        SentChatMessageDict,
+        SharedChatSessionDict,
+        UserChatColorDict,
+    )
+    from .types.api.clips import ClipDict, ClipDownloadDict, CreatedClipDict
+    from .types.api.conduits import ConduitDict, ConduitShardDict, ConduitShardUpdateDict
+    from .types.api.entitlements import DropsEntitlementDict, DropsEntitlementUpdateDict
+    from .types.api.extensions import (
+        ExtensionBitsProductDict,
+        ExtensionConfigurationSegmentDict,
+        ExtensionDict,
+        ExtensionLiveChannelDict,
+    )
+    from .types.api.games import GameDict
+    from .types.api.goals import CreatorGoalDict
+    from .types.api.helix import ListResponseDict, ObjectResponseDict, PaginatedResponseDict
+    from .types.api.hype_train import HypeTrainStatusDict
+    from .types.api.moderation import (
+        AutoModSettingsDict,
+        AutoModStatusDict,
+        BannedUserDict,
+        BlockedTermDict,
+        ChannelModeratorDict,
+        ChannelVIPDict,
+        ChatUserWarningDict,
+        ShieldModeStatusDict,
+        SuspiciousChatUserDict,
+        UnbanRequestDict,
+        UserBanDict,
+    )
+    from .types.api.polls import PollDict
+    from .types.api.predictions import PredictionDict
+    from .types.api.raids import RaidDict
+    from .types.api.schedule import ChannelScheduleDict, ChannelScheduleResponseDict
+    from .types.api.search import SearchCategoryDict, SearchChannelDict
+    from .types.api.streams import StreamDict, StreamKeyDict, StreamMarkerDict, StreamMarkersDict
+    from .types.api.subscriptions import BroadcasterSubscriptionDict, UserSubscriptionDict
+    from .types.api.teams import ChannelTeamDict, TeamDict
+    from .types.api.users import (
+        BlockedUserDict,
+        UserActiveExtensionsDict,
+        UserAuthorizationDict,
+        UserExtensionDict,
+        UserInfoDict,
+    )
+    from .types.api.videos import VideoDict
+    from .types.event import EventSubSubscriptionDict, EventSubSubscriptionsDict
 
-__all__  = ('PaginatedRequest', 'HTTPClient')
+__all__ = ('PaginatedRequest', 'HTTPClient')
 
 _logger = logging.getLogger(__name__)
 
 T = TypeVar('T')
+T2 = TypeVar('T2')
+T3 = TypeVar('T3')
+
 Response = Coroutine[Any, Any, T]
 
 
@@ -68,7 +136,7 @@ class Route:
         self.method = method.upper()
         self.path = path.lstrip('/')
         self.base_url = base_url or self.BASE
-        self.params = {k: v for k, v in params.items() if v is not None}
+        self.params = {k: v for k, v in params.items() if v is not MISSING}
 
     @classmethod
     def oauth2(cls, method: str, path: str, **params) -> Route:
@@ -91,13 +159,13 @@ class Route:
         return f"{self.base_url}{self.path}?{query}"
 
 
-class PaginatedRequest[T, R]:
+class PaginatedRequest(Generic[T, T2]):
     """
     Paginated request handler for API endpoints with cursor-based pagination.
 
     Attributes
     ----------
-    cursor: Optional[str]
+    cursor: str | None
         Current pagination cursor for the next request.
 
     Examples
@@ -122,18 +190,18 @@ class PaginatedRequest[T, R]:
             request_func: Callable[..., Awaitable[Any]],
             route: Route,
             max_first: int,
-            fetch_limit: Optional[int] = None,
+            fetch_limit: int | None = None,
             **request_params: Any
     ) -> None:
-        self.cursor: Optional[str] = None
+        self.cursor: str | None = None
         self._max_first: int = max_first
         self._fetched_count: int = 0
         self._request_func: Callable[..., Awaitable[Any]] = request_func
         self._base_route: Route = route
         self._request_params: Dict[str, Any] = request_params
-        self._fetch_limit: Optional[int] = fetch_limit
+        self._fetch_limit: int | None = fetch_limit
         self._done: bool = False
-        self._data_transform: Optional[Callable[[T], Tuple[R, ...]]] = None
+        self._data_transform: Callable[[T], List[Any]] | None = None
 
     @property
     def done(self) -> bool:
@@ -145,14 +213,48 @@ class PaginatedRequest[T, R]:
         """Total number of items fetched across all pages so far."""
         return self._fetched_count
 
+    def transform(self, func: Callable[[T], List[T3]]) -> PaginatedRequest[T, T3]:
+        """
+        Apply a transform to each page of raw API data.
+
+        Parameters
+        ----------
+        func: Callable[[T], List[R2]]
+            Function that converts a raw API response into a list of model objects.
+
+        Returns
+        -------
+        PaginatedRequest[T, R2]
+            This paginator, retyped to yield the transformed objects.
+        """
+        self._data_transform = func
+        return PaginatedRequest(
+            self._request_func,
+            self._base_route,
+            self._max_first,
+            fetch_limit=self._fetch_limit,
+            **self._request_params,
+        )._with_transform(func, self)
+
+    def _with_transform(
+            self,
+            func: Callable[[T], List[T2]],
+            source: PaginatedRequest[T, Any],
+    ) -> PaginatedRequest[T, T2]:
+        self._data_transform = func
+        self.cursor = source.cursor
+        self._fetched_count = source._fetched_count
+        self._done = source._done
+        return self
+
     def _calculate_page_size(self) -> int:
         """Calculate the appropriate page size for the next request."""
-        if self._fetch_limit is None:
+        if self._fetch_limit is None or self._fetch_limit is MISSING:
             return self._max_first
         remaining = self._fetch_limit - self._fetched_count
         return min(remaining, self._max_first)
 
-    async def _fetch_page(self, direction: str, page_size: int) -> Tuple[R, ...]:
+    async def _fetch_page(self, direction: str, page_size: int) -> List[T2]:
         """Common fetch logic for pagination requests."""
         params = self._base_route.params.copy()
         if self.cursor:
@@ -167,29 +269,29 @@ class PaginatedRequest[T, R]:
         )
 
         response = await self._request_func(current_route, **self._request_params)
-        data = self._data_transform(response) if self._data_transform else tuple(response.get('data', []))
+        data = self._data_transform(response) if self._data_transform else list(response.get('data', []))
         pagination = response.get('pagination', {})
         self.cursor = pagination.get('cursor')
 
         return data
 
-    async def next(self) -> Tuple[R, ...]:
+    async def next(self) -> List[T2]:
         """
         Fetch the next page of items.
 
         Returns
         -------
-        Tuple[R, ...]
-            Tuple of items from the next page. Empty tuple if no more pages.
+        List[R]
+            List of items from the next page. Empty list if no more pages.
         """
         if self._done or (self._fetch_limit and self._fetched_count >= self._fetch_limit):
             self._done = True
-            return ()
+            return []
 
         page_size = self._calculate_page_size()
         if page_size <= 0:
             self._done = True
-            return ()
+            return []
 
         data = await self._fetch_page('after', page_size)
         self._fetched_count += len(data)
@@ -199,7 +301,7 @@ class PaginatedRequest[T, R]:
 
         return data
 
-    async def before(self) -> Tuple[R, ...]:
+    async def before(self) -> List[T2]:
         """
         Fetch the previous page of items.
 
@@ -210,8 +312,8 @@ class PaginatedRequest[T, R]:
 
         Returns
         -------
-        Tuple[R, ...]
-            Tuple of items from the previous page.
+        List[R]
+            List of items from the previous page.
 
         Raises
         ------
@@ -227,16 +329,16 @@ class PaginatedRequest[T, R]:
         """
         return await self._fetch_page('before', self._max_first)
 
-    async def __call__(self) -> Tuple[R, ...]:
+    async def __call__(self) -> List[T2]:
         """
-        Fetch all available pages and return as a single tuple.
+        Fetch all available pages and return as a single list.
 
         Continues fetching pages until either no more data is available
         or the fetch_limit is reached.
 
         Returns
         -------
-        Tuple[R, ...]
+        List[R]
             All items from all fetched pages.
 
         Examples
@@ -257,17 +359,17 @@ class PaginatedRequest[T, R]:
             if not page_data:
                 break
             all_items.extend(page_data)
-        return tuple(all_items)
+        return all_items
 
-    def __await__(self):
+    def __await__(self) -> Generator[Any, None, List[T2]]:
         """Allow the paginator to be awaited directly."""
         return self.__call__().__await__()
 
-    def __aiter__(self) -> AsyncIterator[R]:
+    def __aiter__(self) -> AsyncIterator[T2]:
         """Return an async iterator for the paginator."""
         return self._iterate()
 
-    async def _iterate(self) -> AsyncIterator[R]:
+    async def _iterate(self) -> AsyncIterator[T2]:
         """Async iterator yielding items one by one."""
         while not self._done:
             data = await self.next()
@@ -332,29 +434,29 @@ class HTTPClient:
             self,
             client_id: str,
             client_secret: str,
-            connector: Optional[aiohttp.BaseConnector] = None,
+            connector: aiohttp.BaseConnector | None = None,
             *,
-            proxy: Optional[str] = None,
-            proxy_auth: Optional[aiohttp.BasicAuth] = None,
-            http_trace: Optional[aiohttp.TraceConfig] = None,
-            max_ratelimit_timeout: Optional[float] = None,
+            proxy: str | None = None,
+            proxy_auth: aiohttp.BasicAuth | None = None,
+            http_trace: aiohttp.TraceConfig | None = None,
+            max_ratelimit_timeout: float | None = None,
     ) -> None:
-        self.connector: Optional[aiohttp.BaseConnector] = connector
-        self.__session: Optional[aiohttp.ClientSession] = None
+        self.connector: aiohttp.BaseConnector | None = connector
+        self.__session: aiohttp.ClientSession | None = None
 
         self.client_id: str = client_id
         self.client_secret: str = client_secret
 
         # Token storage.
-        self._tokens: Dict[str, Tuple[str, Optional[str]]] = {}
+        self._tokens: Dict[str, Tuple[str, str | None]] = {}
         self._token_scopes: Dict[str, Tuple[str, ...]] = {}
         self._tokens_validity: Dict[str, Tuple[float, float]] = {}
 
-        self.mock_url: Optional[str] = None
-        self.proxy: Optional[str] = proxy
-        self.proxy_auth: Optional[aiohttp.BasicAuth] = proxy_auth
-        self.http_trace: Optional[aiohttp.TraceConfig] = http_trace
-        self.max_ratelimit_timeout: Optional[float] = max_ratelimit_timeout
+        self.mock_url: str | None = None
+        self.proxy: str | None = proxy
+        self.proxy_auth: aiohttp.BasicAuth | None = proxy_auth
+        self.http_trace: aiohttp.TraceConfig | None = http_trace
+        self.max_ratelimit_timeout: float | None = max_ratelimit_timeout
 
         # Rate limit buckets per token.
         self._rate_limit_buckets: Dict[str, RateLimitBucket] = {}
@@ -366,7 +468,22 @@ class HTTPClient:
         if self.__session and self.__session.closed:
             self.__session = None
 
+    def _ensure_session(self) -> aiohttp.ClientSession:
+        """Create the underlying aiohttp session if it does not exist yet."""
+        if self.__session is None or self.__session.closed:
+            # Circular Import.
+            from .eventsub.gateway import EventSubWebSocketResponse
+
+            self.__session = aiohttp.ClientSession(
+                connector=self.connector,
+                ws_response_class=EventSubWebSocketResponse,
+                trace_configs=None if self.http_trace is None else [self.http_trace],
+            )
+
+        return self.__session
+
     async def ws_connect(self, url: str, *, compress: int = 0) -> aiohttp.ClientWebSocketResponse:
+        self._ensure_session()
         kwargs = {
             'proxy': self.proxy,
             'proxy_auth': self.proxy_auth,
@@ -391,8 +508,66 @@ class HTTPClient:
         if self.__session:
             await self.__session.close()
 
-    async def request(self, route: Route, *, user_id: Optional[str] = None, auth: bool = True, **kwargs: Any) -> Any:
+    async def request(
+            self,
+            route: Route,
+            *,
+            user_id: str | None = None,
+            auth: bool = True,
+            **kwargs: Any,
+    ) -> Any:
+        """
+        Make a Twitch API request.
+
+        Parameters
+        ----------
+        route: Route
+            The route to request.
+        user_id: str | None
+            The user whose access token should be used. Required when
+            ``auth`` is True.
+        auth: bool
+            Whether to attach a stored access token and enforce rate limits.
+            Set to False for unauthenticated OAuth2 endpoints.
+        **kwargs: Any
+            Additional keyword arguments passed to aiohttp.
+        """
+        if not auth:
+            return await self._request(route, **kwargs)
+
+        if user_id is None:
+            raise TokenError("A user ID is required for authenticated requests.")
+
+        if user_id not in self._tokens:
+            raise TokenError(f"Missing token for User ID {user_id}")
+
+        access_token = self._tokens[user_id][0]
+        bucket = self._ensure_bucket(user_id)
+
+        headers = kwargs.pop('headers', {})
+        headers.update({
+            'Client-ID': self.client_id,
+            'Authorization': f'Bearer {access_token}',
+        })
+
+        return await self._request(
+            route,
+            bucket=bucket,
+            headers=headers,
+            **kwargs,
+        )
+
+    async def _request(
+            self,
+            route: Route,
+            *,
+            bucket: Any = None,
+            **kwargs: Any,
+    ) -> Any:
         """Make an HTTP request."""
+
+        self._ensure_session()
+
         method = route.method
         url = route.url
 
@@ -401,74 +576,111 @@ class HTTPClient:
         if 'headers' in kwargs:
             headers.update(kwargs.pop('headers'))
 
-        bucket = None
-
-        if auth:
-            if user_id not in self._tokens:
-                raise TokenError(f"Missing token for User ID {user_id}")
-
-            access_token, bucket = self._tokens[user_id][0], self._ensure_bucket(user_id)
-
-            headers['Client-ID'] = self.client_id
-            headers['Authorization'] = f"Bearer {access_token}"
-
         if 'json' in kwargs:
             headers['Content-Type'] = 'application/json'
-            kwargs['json'] = kwargs.pop('json')
 
         kwargs['headers'] = headers
 
         if self.proxy:
             kwargs['proxy'] = self.proxy
+
         if self.proxy_auth:
             kwargs['proxy_auth'] = self.proxy_auth
 
         if bucket and bucket.is_exhausted():
             wait_time = bucket.get_reset_after()
+
             if wait_time > 0:
-                _logger.debug("Rate limit exhausted. Waiting %.2f seconds before request...", wait_time)
+                _logger.debug(
+                    "Rate limit exhausted. Waiting %.2f seconds before request...",
+                    wait_time,
+                )
                 await asyncio.sleep(wait_time)
                 bucket.remaining = bucket.limit
 
         for tries in range(5):
             try:
-                async with self.__session.request(method, url, **kwargs) as response:
-                    _logger.debug("%s %s returned %s", method, url, response.status)
+                async with self.__session.request(
+                        method,
+                        url,
+                        **kwargs,
+                ) as response:
+                    _logger.debug(
+                        "%s %s returned %s",
+                        method,
+                        url,
+                        response.status,
+                    )
+
                     data = await utils.json_or_text(response)
+
                     if bucket:
                         bucket.update(response)
 
                     if 200 <= response.status < 300:
-                        _logger.debug("%s %s received %s", method, url, data)
+                        _logger.debug(
+                            "%s %s received %s",
+                            method,
+                            url,
+                            data,
+                        )
                         return data
 
                     if response.status == 429:
-                        remaining = int(response.headers.get('Ratelimit-Remaining', 0))
+                        remaining = int(
+                            response.headers.get('Ratelimit-Remaining', 0)
+                        )
+
                         if remaining > 0:
                             raise RateLimited(response, data)
-                        reset_time = response.headers.get("Ratelimit-Reset")
+
+                        reset_time = response.headers.get('Ratelimit-Reset')
                         current_time = time.time()
-                        retry_after = max(0.0, int(reset_time) - current_time) if reset_time else 60.0
 
-                        _logger.warning("Real rate limit! Reset: %s, Current: %.0f, Retry after: %.2fs",
-                                        reset_time, current_time, retry_after)
+                        retry_after = (
+                            max(0.0, int(reset_time) - current_time)
+                            if reset_time else 60.0
+                        )
 
-                        if self.max_ratelimit_timeout and retry_after > self.max_ratelimit_timeout:
+                        _logger.warning(
+                            "Real rate limit! Reset: %s, Current: %.0f, "
+                            "Retry after: %.2fs",
+                            reset_time,
+                            current_time,
+                            retry_after,
+                        )
+
+                        if (
+                                self.max_ratelimit_timeout
+                                and retry_after > self.max_ratelimit_timeout
+                        ):
                             raise RateLimited(response, data)
 
                         sleep_time = retry_after + 1.0
-                        _logger.warning("Rate limited. Retrying in %.2f seconds. (attempt %d/5)",
-                                        sleep_time, tries + 1)
+
+                        _logger.warning(
+                            "Rate limited. Retrying in %.2f seconds. "
+                            "(attempt %d/5)",
+                            sleep_time,
+                            tries + 1,
+                        )
+
                         await asyncio.sleep(sleep_time)
 
                         if bucket:
                             bucket.remaining = bucket.limit
-                            _logger.debug(f"Bucket reset to {bucket.remaining}/{bucket.limit}")
+                            _logger.debug(
+                                "Bucket reset to %s/%s",
+                                bucket.remaining,
+                                bucket.limit,
+                            )
+
                         continue
 
                     if response.status in {500, 502, 503, 504}:
                         await asyncio.sleep(1 + tries * 2)
                         continue
+
                     if response.status == 400:
                         raise BadRequest(response, data)
                     elif response.status == 401:
@@ -488,91 +700,102 @@ class HTTPClient:
                 if tries < 4 and exc.errno in {54, 10054}:
                     await asyncio.sleep(1 + tries * 2)
                     continue
+
                 raise
 
         raise RuntimeError("Unreachable, All retries exhausted")
 
-    def credentials_grant_flow(self) -> Response[ClientCredentials]:
+    def get_client_credentials_token(self, client_id: str) -> Response[AppAccessTokenDict]:
         body = {
-            'grant_type': 'client_credentials',
-            'client_id': self.client_id,
-            'client_secret': self.client_secret
-        }
-        route = Route.oauth2('POST', path='token')
-        return self.request(route, auth=False, data=body)
-
-    def request_device_code(self, scopes: Set[str]) -> Response[DeviceCode]:
-        body = {
-            'client_id': self.client_id,
-            'scopes': ' '.join(scopes)
-        }
-        route = Route.oauth2('POST', path='device')
-        return self.request(route, auth=False, data=body)
-
-    def get_device_token(self, device_code: str) -> Response[Token]:
-        body = {
-            'client_id': self.client_id,
+            'client_id': client_id,
             'client_secret': self.client_secret,
-            'device_code': device_code,
-            'grant_type': 'urn:ietf:params:oauth:grant-type:device_code'
+            'grant_type': 'client_credentials',
         }
         route = Route.oauth2('POST', path='token')
-        return self.request(route, auth=False, data=body)
+        return self._request(route, data=body)
 
-    def get_authorization_url(self, redirect_uri: str, scopes: Set[str], state: str = None,
-                              force_verify: bool = False) -> str:
-        route = Route.oauth2(
-            'GET',
-            'authorize',
-            response_type='code',
-            client_id=self.client_id,
-            redirect_uri=redirect_uri,
-            scope=' '.join(scopes),
-            state=state,
-            force_verify=force_verify
-        )
-        return route.url
-
-    def get_authorization_token(self, code: str, redirect_uri: str) -> Response[Token]:
+    def exchange_authorization_code(
+            self,
+            client_id: str,
+            code: str,
+            redirect_uri: str,
+    ) -> Response[UserAccessTokenDict]:
         body = {
-            'client_id': self.client_id,
+            'client_id': client_id,
             'client_secret': self.client_secret,
             'code': code,
             'grant_type': 'authorization_code',
-            'redirect_uri': redirect_uri
+            'redirect_uri': redirect_uri,
+        }
+
+        route = Route.oauth2('POST', path='token')
+        return self._request(route, data=body)
+
+    def exchange_pkce_authorization_code(
+            self,
+            client_id: str,
+            code: str,
+            redirect_uri: str,
+            code_verifier: str,
+    ) -> Response[UserAccessTokenDict]:
+        body = {
+            'client_id': client_id,
+            'code': code,
+            'grant_type': 'authorization_code',
+            'redirect_uri': redirect_uri,
+            'code_verifier': code_verifier,
+        }
+
+        route = Route.oauth2('POST', path='token')
+        return self._request(route, data=body)
+
+    def request_device_code(self, client_id: str, scopes: Iterable[str] = ()) -> Response[DeviceAuthorizationDict]:
+        body = {
+            'client_id': client_id,
+            'scopes': ' '.join(scopes),
+        }
+        route = Route.oauth2('POST', path='device')
+        return self._request(route, data=body)
+
+    def exchange_device_code(self, client_id: str, device_code: str) -> Response[UserAccessTokenDict]:
+        body = {
+            'client_id': client_id,
+            'client_secret': self.client_secret,
+            'device_code': device_code,
+            'grant_type': 'urn:ietf:params:oauth:grant-type:device_code',
         }
         route = Route.oauth2('POST', path='token')
-        return self.request(route, auth=False, data=body)
+        return self._request(route, data=body)
 
-    def validate_token(self, token: str) -> Response[ValidateToken]:
+    def validate_access_token(self, client_id: str, token: str) -> Response[ValidateTokenDict]:
         headers = {
-            'Client-ID': self.client_id,
-            'Authorization': f'Bearer {token}'
+            'Client-ID': client_id,
+            'Authorization': f'Bearer {token}',
         }
         route = Route.oauth2('GET', path='validate')
-        return self.request(route, auth=False, headers=headers)
+        return self._request(route, headers=headers)
 
-    def refresh_token(self, token: str) -> Response[Token]:
+    def refresh_access_token(self, client_id: str, refresh_token: str) -> Response[UserAccessTokenDict]:
         body = {
             'grant_type': 'refresh_token',
-            'refresh_token': token,
+            'refresh_token': refresh_token,
+            'client_id': client_id,
             'client_secret': self.client_secret,
-            'client_id': self.client_id
         }
-        route = Route.oauth2('POST', path='token')
-        return self.request(route, auth=False, data=body)
 
-    def revoke_token(self, token: str) -> Response[None]:
+        route = Route.oauth2('POST', path='token')
+        return self._request(route, data=body)
+
+    def revoke_access_token(self, client_id: str, token: str) -> Response[None]:
         body = {
             'token': token,
-            'client_id': self.client_id
+            'client_id': client_id,
         }
         route = Route.oauth2('POST', path='revoke')
-        return self.request(route, auth=False, data=body)
-
+        return self._request(route, data=body)
 
     @property
-    def tokens(self) -> MappingProxyType[str, Tuple[str, Optional[str]]]:
+    def tokens(self) -> MappingProxyType[str, Tuple[str, str | None]]:
         return MappingProxyType(self._tokens)
 
     @property
@@ -583,11 +806,11 @@ class HTTPClient:
     def tokens_validity(self) -> MappingProxyType[str, Tuple[float, float]]:
         return MappingProxyType(self._tokens_validity)
 
-    def get_token_quota(self, user_id: str) -> Optional[int]:
+    def get_token_quota(self, user_id: str) -> int | None:
         bucket = self._rate_limit_buckets.get(user_id)
         return bucket.remaining if bucket is not None else None
 
-    def add_token(self, *, user_id: str, access_token: str, refresh_token: Optional[str]) -> None:
+    def add_token(self, *, user_id: str, access_token: str, refresh_token: str | None) -> None:
         self._tokens[user_id] = (access_token, refresh_token)
 
     def remove_token(self, *, user_id: str) -> None:
@@ -597,20 +820,20 @@ class HTTPClient:
         self._rate_limit_buckets.get(user_id, None)
 
     async def add_user(self,
-                        *,
-                        access_token: str,
-                        refresh_token: Optional[str] = None
-                        ) -> Tuple[str, Optional[Tuple[str, Optional[str]]]]:
+                       *,
+                       access_token: str,
+                       refresh_token: str | None = None
+                       ) -> Tuple[str, Tuple[str, str | None] | None]:
         try:
-            data = await self.validate_token(access_token)
+            data = await self.validate_access_token(self.client_id, access_token)
             self._tokens_validity[data['user_id']] = (0.0, data['expires_in'])
             self._token_scopes[data['user_id']] = tuple(data['scopes']) if data['scopes'] else ()
             self.add_token(user_id=data['user_id'], access_token=access_token, refresh_token=refresh_token)
             return data['user_id'], None
         except Unauthorized as exc:
-            if refresh_token is not None:
+            if refresh_token:
                 try:
-                    refresh_data = await self.refresh_token(refresh_token)
+                    refresh_data = await self.refresh_access_token(self.client_id, refresh_token)
                     return await self.add_user(
                         access_token=refresh_data['access_token'],
                         refresh_token=refresh_data['refresh_token']
@@ -619,22 +842,14 @@ class HTTPClient:
                     raise AuthFailure("Invalid access token and refresh token") from exc
             raise AuthFailure("Improper access token has been passed") from exc
 
-    async def authorize(self, token: Optional[str]) -> Tuple[str, Optional[Tuple[str, Optional[str]]]]:
-        if self.__session is None or self.__session.closed:
-            # Circular Import.
-            from .eventsub.gateway import EventSubWebSocketResponse
-
-            self.__session = aiohttp.ClientSession(
-                connector=self.connector,
-                ws_response_class=EventSubWebSocketResponse,
-                trace_configs=None if self.http_trace is None else [self.http_trace]
-            )
+    async def authorize(self, token: str | None) -> Tuple[str, Tuple[str, str | None] | None]:
+        self._ensure_session()
 
         if token:
-            data = await self.validate_token(token)
+            data = await self.validate_access_token(self.client_id, token)
             token_data = (token, None)
         else:
-            data = await self.credentials_grant_flow()
+            data = await self.get_client_credentials_token(self.client_id)
             token_data = (data['access_token'], None)
 
         expires_in = data.get('expires_in', 3600)
@@ -670,7 +885,7 @@ class HTTPClient:
             age = now - last_validated
             if age >= validation_interval or user_id not in self._tokens_validity:
                 try:
-                    data = await self.validate_token(access_token)
+                    data = await self.validate_access_token(self.client_id, access_token)
                     expires_in = float(data['expires_in'])
                     self._tokens_validity[user_id] = (now, expires_in)
                     self._token_scopes[user_id] = tuple(data['scopes']) if data['scopes'] else ()
@@ -686,7 +901,7 @@ class HTTPClient:
                 try:
                     if user_id == self.client_id:
                         # Client credentials flow
-                        flow = await self.credentials_grant_flow()
+                        flow = await self.get_client_credentials_token(self.client_id)
                         new_expires = float(flow['expires_in'])
                         self._tokens_validity[user_id] = (now, new_expires)
                         self.add_token(user_id=user_id, access_token=flow['access_token'], refresh_token=None)
@@ -704,7 +919,7 @@ class HTTPClient:
                             next_wake = min(next_wake, min_wake)
                             continue
 
-                        flow = await self.refresh_token(refresh_token)
+                        flow = await self.refresh_access_token(self.client_id, refresh_token)
                         new_refresh = flow.get('refresh_token', refresh_token)
                         # Force validation on next wake-up cycle
                         self._tokens_validity[user_id] = (0.0, 0.0)
@@ -735,19 +950,22 @@ class HTTPClient:
             self,
             user_id: str,
             /,
-            status: Optional[str],
-            subscriptions_type: Optional[str],
-            subscription_user_id: Optional[str],
-            subscription_id: Optional[str],
-            fetch_limit: Optional[int],
-    ) -> PaginatedRequest[EventsubSubscription, ...]:
+            status: str = MISSING,
+            subscriptions_type: str = MISSING,
+            subscription_user_id: str = MISSING,
+            subscription_id: str = MISSING,
+            conduit_id: str = MISSING,
+            fetch_limit: int = MISSING,
+    ) -> PaginatedRequest[EventSubSubscriptionsDict, EventSubSubscriptionDict]:
         route = Route(
             'GET',
             'eventsub/subscriptions',
+            base_url=self.mock_url,
             status=status,
             type=subscriptions_type,
             user_id=subscription_user_id,
-            id=subscription_id
+            subscription_id=subscription_id,
+            conduit_id=conduit_id,
         )
         return PaginatedRequest(self.request, route=route, user_id=user_id, fetch_limit=fetch_limit, max_first=100)
 
@@ -758,24 +976,25 @@ class HTTPClient:
             subscription_type: str,
             subscription_version: str,
             subscription_condition: Dict[str, Any],
-            transport: Dict[str, Any]
-    ) -> Response[EventsubSubscription]:
-        route = Route('POST', 'eventsub/subscriptions')
-        if self.mock_url:
-            route.base_url = self.mock_url
-        body = {
+            transport: Dict[str, Any],
+            is_batching_enabled: bool = MISSING,
+    ) -> Response[EventSubSubscriptionsDict]:
+        route = Route('POST', 'eventsub/subscriptions', base_url=self.mock_url)
+        body: Dict[str, Any] = {
             'type': subscription_type,
             'version': subscription_version,
             'condition': subscription_condition,
-            'transport': transport
+            'transport': transport,
         }
+        if is_batching_enabled is not MISSING:
+            body['is_batching_enabled'] = is_batching_enabled
         return self.request(route=route, json=body, user_id=user_id)
 
     def delete_eventsub_subscription(self, user_id: str, /, subscription_id: str) -> Response[None]:
-        route = Route('DELETE','eventsub/subscriptions', id=subscription_id)
+        route = Route('DELETE', 'eventsub/subscriptions', base_url=self.mock_url, id=subscription_id)
         return self.request(route=route, user_id=user_id)
 
-    def start_commercial(self, broadcaster_id: str, length: int) -> Response[DataL[helix.StarCommercial]]:
+    def start_commercial(self, broadcaster_id: str, length: int) -> Response[ListResponseDict[CommercialDict]]:
         route = Route('POST', 'channels/commercial')
         body = {'broadcaster_id': broadcaster_id, 'length': length}
         return self.request(route=route, user_id=broadcaster_id, data=body)
@@ -783,32 +1002,36 @@ class HTTPClient:
     def get_cheermotes(self,
                        user_id: str,
                        /,
-                       broadcaster_id: Optional[str]
-                       ) -> Response[DataL[helix.Cheermote]]:
+                       broadcaster_id: str
+                       ) -> Response[ListResponseDict[CheermoteDict]]:
         route = Route('GET', 'bits/cheermotes', broadcaster_id=broadcaster_id)
         return self.request(route=route, user_id=user_id)
 
-    def get_channel_emotes(self, user_id: str, /, broadcaster_id: str) -> Response[EmoteData[helix.ChannelEmote]]:
+    def get_channel_emotes(self, user_id: str, /, broadcaster_id: str) -> Response[EmoteDataDict]:
         route = Route('GET', 'chat/emotes', broadcaster_id=broadcaster_id)
         return self.request(route=route, user_id=user_id)
 
-    def get_global_emotes(self, user_id: str, /) -> Response[EmoteData[helix.GlobalEmote]]:
+    def get_global_emotes(self, user_id: str, /) -> Response[EmoteDataDict]:
         route = Route('GET', 'chat/emotes/global')
         return self.request(route=route, user_id=user_id)
 
-    def get_emote_sets(self, user_id: str, /, emote_set_ids: Set[str]) -> Response[EmoteData[helix.EmoteSet]]:
+    def get_emote_sets(self, user_id: str, /, emote_set_ids: List[str]) -> Response[EmoteDataDict]:
         route = Route('GET', 'chat/emotes/set', emote_set_id=emote_set_ids)
         return self.request(route=route, user_id=user_id)
 
-    def get_channel_chat_badges(self, user_id: str, /, broadcaster_id: str) -> Response[DataL[helix.ChatBadgeSet]]:
+    def get_channel_chat_badges(self,
+                                user_id: str,
+                                /,
+                                broadcaster_id: str
+                                ) -> Response[ListResponseDict[ChatBadgeSetDict]]:
         route = Route('GET', 'chat/badges', broadcaster_id=broadcaster_id)
         return self.request(route=route, user_id=user_id)
 
-    def get_global_chat_badges(self, user_id: str, /) -> Response[DataL[helix.ChatBadgeSet]]:
+    def get_global_chat_badges(self, user_id: str, /) -> Response[ListResponseDict[ChatBadgeSetDict]]:
         route = Route('GET', 'chat/badges/global')
         return self.request(route=route, user_id=user_id)
 
-    def get_chat_settings(self, user_id: str, /, broadcaster_id: str) -> Response[DataL[helix.ChatSettings]]:
+    def get_chat_settings(self, user_id: str, /, broadcaster_id: str) -> Response[ListResponseDict[ChatSettingsDict]]:
         route = Route('GET', 'chat/settings', broadcaster_id=broadcaster_id, moderator_id=user_id)
         return self.request(route=route, user_id=user_id)
 
@@ -816,10 +1039,9 @@ class HTTPClient:
                                 user_id: str,
                                 /,
                                 broadcaster_id: str
-                                ) -> Response[DataL[helix.SharedChatSession]]:
+                                ) -> Response[ListResponseDict[SharedChatSessionDict]]:
         route = Route('GET', 'shared_chat/session', broadcaster_id=broadcaster_id)
         return self.request(route=route, user_id=user_id)
-
 
     def send_chat_message(self,
                           user_id: str,
@@ -827,82 +1049,82 @@ class HTTPClient:
                           broadcaster_id: str,
                           sender_id: str,
                           message: str,
-                          reply_parent_message_id: Optional[str],
-                          for_source_only: Optional[bool]
-                          ) -> Response[DataL[helix.SendMessageStatus]]:
+                          reply_parent_message_id: str,
+                          for_source_only: bool
+                          ) -> Response[ListResponseDict[SentChatMessageDict]]:
         route = Route('POST', 'chat/messages')
         body: Dict[str, Any] = {
             'broadcaster_id': broadcaster_id,
             'sender_id': sender_id,
             'message': message,
         }
-        if reply_parent_message_id:
+        if reply_parent_message_id is not MISSING:
             body['reply_parent_message_id'] = reply_parent_message_id
-        if for_source_only is not None:
+        if for_source_only is not MISSING:
             body['for_source_only'] = for_source_only
         return self.request(route=route, user_id=user_id, data=body)
 
     def get_user_chat_color(self,
                             user_id: str,
                             /,
-                            user_ids: Set[str]
-                            ) -> Response[DataL[helix.UserChatColor]]:
+                            user_ids: List[str]
+                            ) -> Response[ListResponseDict[UserChatColorDict]]:
         route = Route('GET', 'chat/color', user_id=user_ids)
         return self.request(route=route, user_id=user_id)
 
     def get_channel_information(self,
                                 user_id: str,
                                 /,
-                                broadcaster_ids: Set[str]
-                                ) -> Response[DataL[helix.ChannelInformation]]:
+                                broadcaster_ids: List[str]
+                                ) -> Response[ListResponseDict[ChannelInformationDict]]:
         route = Route('GET', 'channels', broadcaster_id=broadcaster_ids)
         return self.request(route=route, user_id=user_id)
 
-    def get_channel_teams(self, user_id: str, /,  broadcaster_id: str) -> Response[DataL[helix.ChannelTeam]]:
+    def get_channel_teams(self, user_id: str, /, broadcaster_id: str) -> Response[ListResponseDict[ChannelTeamDict]]:
         route = Route('GET', 'teams/channel', broadcaster_id=broadcaster_id)
         return self.request(route=route, user_id=user_id)
 
     def get_teams(self,
-                 user_id: str,
-                 /,
-                 team_id: Optional[str],
-                 team_name: Optional[str]
-                 ) -> Response[DataL[helix.TeamUsers]]:
+                  user_id: str,
+                  /,
+                  team_id: str,
+                  team_name: str
+                  ) -> Response[ListResponseDict[TeamDict]]:
         route = Route('GET', 'teams', id=team_id, name=team_name)
         return self.request(route=route, user_id=user_id)
 
     def get_users(self,
-                 user_id: str,
-                 /,
-                 user_ids: Set[str],
-                 user_logins: Set[str]
-                 ) -> Response[DataL[helix.UserInfo]]:
+                  user_id: str,
+                  /,
+                  user_ids: List[str],
+                  user_logins: List[str]
+                  ) -> Response[ListResponseDict[UserInfoDict]]:
         route = Route('GET', 'users', id=user_ids, login=user_logins)
         return self.request(route=route, user_id=user_id)
 
     def get_user_authorizations(self,
                                 user_id: str,
                                 /,
-                                user_ids: Set[str]
-                                ) -> Response[DataL[helix.UserAuthorization]]:
+                                user_ids: List[str]
+                                ) -> Response[ListResponseDict[UserAuthorizationDict]]:
         route = Route('GET', 'authorization/users', user_id=user_ids)
         return self.request(route=route, user_id=user_id)
 
     def get_top_games(self,
                       user_id: str,
                       /,
-                      fetch_limit: Optional[int]
-                      ) -> PaginatedRequest[PData[helix.Game], ...]:
+                      fetch_limit: int
+                      ) -> PaginatedRequest[PaginatedResponseDict[GameDict], GameDict]:
         route = Route('GET', 'games/top')
         return PaginatedRequest(self.request, route=route, user_id=user_id, max_first=100, fetch_limit=fetch_limit)
 
     def get_games(self,
                   user_id: str,
                   /,
-                  game_ids: Set[str],
-                  game_names: Set[str],
-                  igdb_ids: Set[str]
-                  ) -> Response[DataL[helix.Game]]:
+                  game_ids: List[str],
+                  game_names: List[str],
+                  igdb_ids: List[str]
+                  ) -> Response[ListResponseDict[GameDict]]:
         route = Route('GET', 'games', id=game_ids, name=game_names, igdb_id=igdb_ids)
         return self.request(route=route, user_id=user_id)
 
@@ -910,33 +1132,32 @@ class HTTPClient:
                           user_id: str,
                           /,
                           query: str,
-                          fetch_limit: Optional[int]
-                          ) -> PaginatedRequest[PData[helix.Category], ...]:
+                          fetch_limit: int
+                          ) -> PaginatedRequest[PaginatedResponseDict[SearchCategoryDict], SearchCategoryDict]:
         route = Route('GET', 'search/categories', query=query)
         return PaginatedRequest(self.request, route=route, user_id=user_id, max_first=100, fetch_limit=fetch_limit)
 
-
     def search_channels(self,
-                          user_id: str,
-                          /,
-                          query: str,
-                          live_only: bool,
-                          fetch_limit: Optional[int]
-                          ) -> PaginatedRequest[PData[helix.SearchChannel], ...]:
+                        user_id: str,
+                        /,
+                        query: str,
+                        live_only: bool,
+                        fetch_limit: int
+                        ) -> PaginatedRequest[PaginatedResponseDict[SearchChannelDict], SearchChannelDict]:
         route = Route('GET', 'search/channels', query=query, live_only=live_only)
         return PaginatedRequest(self.request, route=route, user_id=user_id, max_first=100, fetch_limit=fetch_limit)
 
     def get_clips(self,
                   user_id: str,
                   /,
-                  broadcaster_id: Optional[str],
-                  game_id: Optional[str],
-                  clip_ids: Set[str],
-                  started_at: Optional[str] ,
-                  ended_at: Optional[str],
-                  is_featured: Optional[bool],
-                  fetch_limit: Optional[int]
-                  ) -> PaginatedRequest[PData[helix.Clip], ...]:
+                  broadcaster_id: str,
+                  game_id: str,
+                  clip_ids: List[str],
+                  started_at: str,
+                  ended_at: str,
+                  is_featured: bool,
+                  fetch_limit: int
+                  ) -> PaginatedRequest[PaginatedResponseDict[ClipDict], ClipDict]:
         route = Route('GET', 'clips',
                       broadcaster_id=broadcaster_id,
                       game_id=game_id,
@@ -957,8 +1178,8 @@ class HTTPClient:
                             /,
                             editor_id: str,
                             broadcaster_id: str,
-                            clip_ids: Set[str]
-                            ) -> Response[DataL[helix.ClipDownload]]:
+                            clip_ids: List[str]
+                            ) -> Response[ListResponseDict[ClipDownloadDict]]:
         route = Route('GET', 'clips/downloads',
                       editor_id=editor_id,
                       broadcaster_id=broadcaster_id,
@@ -968,15 +1189,15 @@ class HTTPClient:
     def get_videos(self,
                    user_id: str,
                    /,
-                   video_ids: Set[str],
-                   video_user_id: Optional[str],
-                   game_id: Optional[str],
-                   language: Optional[str],
-                   period: Optional[str],
-                   sort: Optional[str],
-                   video_type: Optional[str],
-                   fetch_limit: Optional[int]
-                   ) -> PaginatedRequest[PData[helix.Video], ...]:
+                   video_ids: List[str],
+                   video_user_id: str,
+                   game_id: str,
+                   language: str,
+                   period: str,
+                   sort: str,
+                   video_type: str,
+                   fetch_limit: int
+                   ) -> PaginatedRequest[PaginatedResponseDict[VideoDict], VideoDict]:
         route = Route('GET', 'videos',
                       id=video_ids,
                       user_id=video_user_id,
@@ -996,13 +1217,13 @@ class HTTPClient:
     def get_streams(self,
                     user_id: str,
                     /,
-                    user_ids: Set[str],
-                    user_logins: Set[str],
-                    game_ids: Set[str],
-                    stream_type: Optional[str],
-                    languages: Set[str],
-                    fetch_limit: Optional[int]
-                   ) -> PaginatedRequest[PData[helix.StreamInfo], ...]:
+                    user_ids: List[str],
+                    user_logins: List[str],
+                    game_ids: List[str],
+                    stream_type: str,
+                    languages: List[str],
+                    fetch_limit: int
+                    ) -> PaginatedRequest[PaginatedResponseDict[StreamDict], StreamDict]:
         route = Route('GET', 'streams',
                       user_id=user_ids,
                       user_login=user_logins,
@@ -1019,9 +1240,9 @@ class HTTPClient:
         )
 
     def get_content_classification_labels(self,
-                                          user_id: Optional[str],
+                                          user_id: str,
                                           /,
-                                          locale: str) -> Response[DataL[helix.ContentClassificationLabel]]:
+                                          locale: str) -> Response[ListResponseDict[ContentClassificationLabelDict]]:
         route = Route('GET', 'content_classification_labels', locale=locale)
         return self.request(route=route, user_id=user_id)
 
@@ -1029,10 +1250,10 @@ class HTTPClient:
                                     user_id: str,
                                     /,
                                     broadcaster_id: str,
-                                    segment_ids: Set[str],
-                                    start_time: Optional[str],
-                                    fetch_limit: Optional[int]
-                                    ) -> PaginatedRequest[PData[helix.ChannelStreamSchedule], ...]:
+                                    segment_ids: List[str],
+                                    start_time: str,
+                                    fetch_limit: int
+                                    ) -> PaginatedRequest[ChannelScheduleResponseDict, ChannelScheduleDict]:
         route = Route(
             'GET',
             path='schedule',
@@ -1052,12 +1273,12 @@ class HTTPClient:
     def get_drops_entitlements(self,
                                user_id: str,
                                /,
-                               entitlement_ids: Set[str],
-                               target_user_id: Optional[str],
-                               game_id: Optional[str],
-                               fulfillment_status: Optional[str],
-                               fetch_limit: Optional[int]
-                               ) -> PaginatedRequest[PData[helix.DropsEntitlement], ...]:
+                               entitlement_ids: List[str],
+                               target_user_id: str,
+                               game_id: str,
+                               fulfillment_status: str,
+                               fetch_limit: int
+                               ) -> PaginatedRequest[PaginatedResponseDict[DropsEntitlementDict], DropsEntitlementDict]:
         route = Route(
             'GET',
             path='entitlements/drops',
@@ -1077,9 +1298,9 @@ class HTTPClient:
     def update_drops_entitlements(self,
                                   user_id: str,
                                   /,
-                                  entitlement_ids: Set[str],
-                                  fulfillment_status: Optional[str]
-                                  ) -> Response[DataL[helix.DropsEntitlementUpdate]]:
+                                  entitlement_ids: List[str],
+                                  fulfillment_status: str
+                                  ) -> Response[ListResponseDict[DropsEntitlementUpdateDict]]:
         route = Route('PATCH', 'entitlements/drops')
         body = {
             'entitlement_ids': list(entitlement_ids),
@@ -1087,11 +1308,11 @@ class HTTPClient:
         }
         return self.request(route=route, user_id=user_id, data=body)
 
-    def get_conduits(self, user_id: str) -> Response[DataL[helix.Conduit]]:
+    def get_conduits(self, user_id: str) -> Response[ListResponseDict[ConduitDict]]:
         route = Route('GET', 'eventsub/conduits')
         return self.request(route=route, user_id=user_id)
 
-    def create_conduit(self, user_id: str, /, shard_count: int) -> Response[DataL[helix.Conduit]]:
+    def create_conduit(self, user_id: str, /, shard_count: int) -> Response[ListResponseDict[ConduitDict]]:
         body = {'shard_count': shard_count}
         route = Route('POST', 'eventsub/conduits')
         return self.request(route=route, user_id=user_id, data=body)
@@ -1101,7 +1322,7 @@ class HTTPClient:
                        /,
                        conduit_id: str,
                        shard_count: int
-                       ) -> Response[DataL[helix.Conduit]]:
+                       ) -> Response[ListResponseDict[ConduitDict]]:
         body = {'id': conduit_id, 'shard_count': shard_count}
         route = Route('POST', 'eventsub/conduits')
         return self.request(route=route, user_id=user_id, data=body)
@@ -1115,8 +1336,8 @@ class HTTPClient:
                            /,
                            conduit_id: str,
                            status: str,
-                           fetch_limit: Optional[int]
-                           ) -> PaginatedRequest[PData[helix.ConduitShard], ...]:
+                           fetch_limit: int
+                           ) -> PaginatedRequest[PaginatedResponseDict[ConduitShardDict], ConduitShardDict]:
         route = Route(
             'GET',
             path='eventsub/conduits/shards',
@@ -1129,8 +1350,8 @@ class HTTPClient:
                               user_id: str,
                               /,
                               conduit_id: str,
-                              shards: Tuple[Dict[str, Any], ...]
-                              )  -> Response[helix.UpdateConduitShards]:
+                              shards: List[dict[str, Any]]
+                              ) -> Response[ConduitShardUpdateDict]:
         body = {
             'conduit_id': conduit_id,
             'shards': list(shards)
@@ -1141,9 +1362,12 @@ class HTTPClient:
     def get_extension_transactions(self,
                                    user_id: str,
                                    extension_id: str,
-                                   transaction_ids: Set[str],
-                                   fetch_limit: Optional[int]
-                                   ) -> PaginatedRequest[PData[helix.ExtensionTransaction], ...]:
+                                   transaction_ids: List[str],
+                                   fetch_limit: int
+                                   ) -> PaginatedRequest[
+        PaginatedResponseDict[ExtensionTransactionDict],
+        ExtensionTransactionDict
+    ]:
         route = Route('GET', 'extensions/transactions', extension_id=extension_id, id=transaction_ids)
         return PaginatedRequest(self.request, route=route, user_id=user_id, fetch_limit=fetch_limit, max_first=100)
 
@@ -1152,7 +1376,7 @@ class HTTPClient:
                                     /,
                                     extension_id: str,
                                     should_include_all: bool
-                                    )-> Response[DataL[helix.ExtensionBitsProduct]]:
+                                    ) -> Response[ListResponseDict[ExtensionBitsProductDict]]:
         route = Route(
             'GET',
             'bits/extensions',
@@ -1168,10 +1392,10 @@ class HTTPClient:
                                       sku: str,
                                       cost: Dict[str, Any],
                                       name: str, in_development: bool,
-                                      display_name: Optional[str],
-                                      expiration: Optional[str],
+                                      display_name: str,
+                                      expiration: str,
                                       is_broadcast: bool
-                                      ) -> Response[DataL[helix.ExtensionBitsProduct]]:
+                                      ) -> Response[ListResponseDict[ExtensionBitsProductDict]]:
         route = Route('PUT', 'bits/extensions', extension_id=extension_id)
         body = {
             'sku': sku,
@@ -1187,8 +1411,8 @@ class HTTPClient:
     def get_released_extensions(self,
                                 user_id: str,
                                 extension_id: str,
-                                extension_version: Optional[str]
-                                ) -> Response[DataL[helix.Extension]]:
+                                extension_version: str
+                                ) -> Response[ListResponseDict[ExtensionDict]]:
         route = Route(
             'GET',
             'extensions/released',
@@ -1218,8 +1442,8 @@ class HTTPClient:
                        user_id: str,
                        /,
                        extension_id: str,
-                       extension_version: Optional[str]
-                       ) -> Response[DataL[helix.Extension]]:
+                       extension_version: str
+                       ) -> Response[ListResponseDict[ExtensionDict]]:
         route = Route(
             'GET',
             'extensions',
@@ -1232,23 +1456,26 @@ class HTTPClient:
                         user_id: str,
                         /,
                         broadcaster_id: str
-                        ) -> PaginatedRequest[PData[helix.AdSchedule], ...]:
+                        ) -> PaginatedRequest[PaginatedResponseDict[AdScheduleDict], AdScheduleDict]:
         route = Route('GET', 'channels/ads', broadcaster_id=broadcaster_id)
         return PaginatedRequest(self.request, route=route, user_id=user_id, max_first=1)
 
-    def snooze_next_ad(self, user_id: str, /, broadcaster_id: str) -> Response[DataL[helix.AdSnooze]]:
+    def snooze_next_ad(self, user_id: str, /, broadcaster_id: str) -> Response[ListResponseDict[AdSnoozeDict]]:
         route = Route('POST', 'channels/ads/schedule/snooze', broadcaster_id=broadcaster_id)
         return self.request(route, user_id=user_id)
 
     def get_extension_analytics(self,
                                 user_id: str,
                                 /,
-                                extension_id: Optional[str],
-                                report_type: Optional[str],
-                                started_at: Optional[str],
-                                ended_at: Optional[str],
-                                fetch_limit: Optional[int]
-                                ) -> PaginatedRequest[PData[helix.AnalyticsReport], ...]:
+                                extension_id: str,
+                                report_type: str,
+                                started_at: str,
+                                ended_at: str,
+                                fetch_limit: int
+                                ) -> PaginatedRequest[
+        AnalyticsResponseDict[ExtensionAnalyticsDict],
+        ExtensionAnalyticsDict
+    ]:
         route = Route('GET', 'analytics/extensions', extension_id=extension_id, type=report_type,
                       started_at=started_at, ended_at=ended_at)
         return PaginatedRequest(self.request, route=route, user_id=user_id, fetch_limit=fetch_limit, max_first=100)
@@ -1256,12 +1483,12 @@ class HTTPClient:
     def get_game_analytics(self,
                            user_id: str,
                            /,
-                           game_id: Optional[str],
-                           report_type: Optional[str],
-                           started_at: Optional[str],
-                           ended_at: Optional[str],
-                           fetch_limit: Optional[int]
-                           ) ->  PaginatedRequest[PData[helix.AnalyticsReport], ...]:
+                           game_id: str,
+                           report_type: str,
+                           started_at: str,
+                           ended_at: str,
+                           fetch_limit: int
+                           ) -> PaginatedRequest[AnalyticsResponseDict[GameAnalyticsDict], GameAnalyticsDict]:
         route = Route('GET', 'analytics/games', game_id=game_id, type=report_type, started_at=started_at,
                       ended_at=ended_at)
         return PaginatedRequest(self.request, route=route, user_id=user_id, fetch_limit=fetch_limit, max_first=100)
@@ -1271,9 +1498,9 @@ class HTTPClient:
                              /,
                              count: int,
                              period: str,
-                             started_at: Optional[str],
-                             user_id_filter: Optional[str]
-                             ) -> Response[DataL[helix.BitsLeaderboardEntry]]:
+                             started_at: str,
+                             user_id_filter: str
+                             ) -> Response[BitsLeaderboardDict]:
         route = Route('GET', 'bits/leaderboard', count=count, period=period, started_at=started_at,
                       user_id=user_id_filter)
         return self.request(route, user_id=user_id)
@@ -1282,7 +1509,7 @@ class HTTPClient:
                              user_id: str,
                              /,
                              broadcaster_id: str
-                             ) -> Response[DataL[helix.CharityCampaign]]:
+                             ) -> Response[ListResponseDict[CharityCampaignDict]]:
         route = Route('GET', 'charity/campaigns', broadcaster_id=broadcaster_id)
         return self.request(route, user_id=user_id)
 
@@ -1290,8 +1517,11 @@ class HTTPClient:
                                        user_id: str,
                                        /,
                                        broadcaster_id: str,
-                                       fetch_limit: Optional[int]
-                                       ) -> PaginatedRequest[PData[helix.CharityDonation], ...]:
+                                       fetch_limit: int
+                                       ) -> PaginatedRequest[
+        PaginatedResponseDict[CharityDonationDict],
+        CharityDonationDict
+    ]:
         route = Route('GET', 'charity/donations', broadcaster_id=broadcaster_id)
         return PaginatedRequest(self.request, route=route, user_id=user_id, fetch_limit=fetch_limit, max_first=100)
 
@@ -1300,8 +1530,8 @@ class HTTPClient:
                      /,
                      broadcaster_id: str,
                      moderator_id: str,
-                     fetch_limit: Optional[int]
-                     ) -> PaginatedRequest[PData[helix.BaseUser], ...]:
+                     fetch_limit: int
+                     ) -> PaginatedRequest[PaginatedResponseDict[ChatterDict], ChatterDict]:
         route = Route('GET', 'chat/chatters', broadcaster_id=broadcaster_id, moderator_id=moderator_id)
         return PaginatedRequest(self.request, route=route, user_id=user_id, fetch_limit=fetch_limit, max_first=1000)
 
@@ -1311,7 +1541,7 @@ class HTTPClient:
                              broadcaster_id: str,
                              moderator_id: str,
                              settings: Dict[str, Any]
-                             ) -> Response[DataL[helix.ChatSettings]]:
+                             ) -> Response[ListResponseDict[ChatSettingsDict]]:
         route = Route('PATCH', 'chat/settings', broadcaster_id=broadcaster_id, moderator_id=moderator_id)
         return self.request(route, user_id=user_id, json=settings)
 
@@ -1352,7 +1582,7 @@ class HTTPClient:
                              /,
                              broadcaster_id: str,
                              moderator_id: str,
-                             message_id: Optional[str]
+                             message_id: str
                              ) -> Response[None]:
         route = Route(
             'DELETE',
@@ -1370,7 +1600,7 @@ class HTTPClient:
                        moderator_id: str,
                        user_id_warn: str,
                        reason: str
-                       ) -> Response[DataL[helix.WarnReason]]:
+                       ) -> Response[ListResponseDict[ChatUserWarningDict]]:
         route = Route(
             'POST',
             'moderation/warnings',
@@ -1380,7 +1610,12 @@ class HTTPClient:
         body = {'user_id': user_id_warn, 'reason': reason}
         return self.request(route, user_id=user_id, json=body)
 
-    def create_clip(self, user_id: str, /, broadcaster_id: str, has_delay: bool) -> Response[DataL[helix.CreatedClip]]:
+    def create_clip(self,
+                    user_id: str,
+                    /,
+                    broadcaster_id: str,
+                    has_delay: bool
+                    ) -> Response[ListResponseDict[CreatedClipDict]]:
         route = Route('POST', 'clips', broadcaster_id=broadcaster_id, has_delay=has_delay)
         return self.request(route, user_id=user_id)
 
@@ -1393,8 +1628,8 @@ class HTTPClient:
             vod_id: str,
             vod_offset: int,
             title: str,
-            duration: Optional[float]
-    ) -> Response[DataL[helix.CreatedClip]]:
+            duration: float
+    ) -> Response[ListResponseDict[CreatedClipDict]]:
         route = Route(
             'POST',
             'videos/clips',
@@ -1407,7 +1642,7 @@ class HTTPClient:
         )
         return self.request(route, user_id=user_id)
 
-    def get_creator_goals(self, user_id: str, /, broadcaster_id: str) -> Response[DataL[helix.CreatorGoal]]:
+    def get_creator_goals(self, user_id: str, /, broadcaster_id: str) -> Response[ListResponseDict[CreatorGoalDict]]:
         route = Route('GET', 'goals', broadcaster_id=broadcaster_id)
         return self.request(route, user_id=user_id)
 
@@ -1416,7 +1651,7 @@ class HTTPClient:
                              /,
                              broadcaster_id: str,
                              messages: List[Dict[str, Any]]
-                             ) -> Response[DataL[helix.AutoModStatusMessage]]:
+                             ) -> Response[ListResponseDict[AutoModStatusDict]]:
         route = Route('POST', 'moderation/enforcements/status', broadcaster_id=broadcaster_id)
         body = {'data': messages}
         return self.request(route, user_id=user_id, json=body)
@@ -1431,7 +1666,7 @@ class HTTPClient:
                              /,
                              broadcaster_id: str,
                              moderator_id: str
-                             ) -> Response[DataL[helix.AutoModSettings]]:
+                             ) -> Response[ListResponseDict[AutoModSettingsDict]]:
         route = Route('GET', 'moderation/automod/settings', broadcaster_id=broadcaster_id,
                       moderator_id=moderator_id)
         return self.request(route, user_id=user_id)
@@ -1442,7 +1677,7 @@ class HTTPClient:
                                 broadcaster_id: str,
                                 moderator_id: str,
                                 settings: Dict[str, Any]
-                                ) -> Response[DataL[helix.AutoModSettings]]:
+                                ) -> Response[ListResponseDict[AutoModSettingsDict]]:
         route = Route('PUT', 'moderation/automod/settings', broadcaster_id=broadcaster_id,
                       moderator_id=moderator_id)
         return self.request(route, user_id=user_id, json=settings)
@@ -1452,11 +1687,11 @@ class HTTPClient:
                          /,
                          broadcaster_id: str,
                          moderator_id: str,
-                         user_ids: Set[str],
-                         fetch_limit: Optional[int]
-                         ) -> PaginatedRequest[PData[helix.BannedUser], ...]:
+                         user_ids: List[str],
+                         fetch_limit: int
+                         ) -> PaginatedRequest[PaginatedResponseDict[BannedUserDict], BannedUserDict]:
         route = Route(
-            'GET', 
+            'GET',
             'moderation/banned',
             broadcaster_id=broadcaster_id,
             moderator_id=moderator_id,
@@ -1470,9 +1705,9 @@ class HTTPClient:
                  broadcaster_id: str,
                  moderator_id: str,
                  user_id_ban: str,
-                 duration: Optional[int],
+                 duration: int,
                  reason: str
-                 ) -> Response[DataL[helix.BannedUser]]:
+                 ) -> Response[ListResponseDict[UserBanDict]]:
         route = Route(
             'POST',
             'moderation/bans',
@@ -1504,9 +1739,9 @@ class HTTPClient:
                            broadcaster_id: str,
                            moderator_id: str,
                            status: str,
-                           user_id_filter: Optional[str],
-                           fetch_limit: Optional[int]
-                           ) -> PaginatedRequest[PData[helix.UnbanRequest], ...]:
+                           user_id_filter: str,
+                           fetch_limit: int
+                           ) -> PaginatedRequest[PaginatedResponseDict[UnbanRequestDict], UnbanRequestDict]:
         route = Route(
             'GET',
             'moderation/unban_requests',
@@ -1524,8 +1759,8 @@ class HTTPClient:
                               moderator_id: str,
                               unban_request_id: str,
                               status: str,
-                              resolution_text: Optional[str]
-                              ) -> Response[DataL[helix.UnbanRequest]]:
+                              resolution_text: str
+                              ) -> Response[ListResponseDict[UnbanRequestDict]]:
         route = Route('PATCH', 'moderation/unban_requests', broadcaster_id=broadcaster_id,
                       moderator_id=moderator_id, unban_request_id=unban_request_id)
         body = {'status': status, 'resolution_text': resolution_text}
@@ -1536,8 +1771,8 @@ class HTTPClient:
                           /,
                           broadcaster_id: str,
                           moderator_id: str,
-                          fetch_limit: Optional[int]
-                          ) -> PaginatedRequest[PData[helix.BlockedTerm], ...]:
+                          fetch_limit: int
+                          ) -> PaginatedRequest[PaginatedResponseDict[BlockedTermDict], BlockedTermDict]:
         route = Route(
             'GET',
             'moderation/blocked_terms',
@@ -1551,7 +1786,7 @@ class HTTPClient:
                          /,
                          broadcaster_id: str,
                          moderator_id: str,
-                         text: str) -> Response[DataL[helix.BlockedTerm]]:
+                         text: str) -> Response[ListResponseDict[BlockedTermDict]]:
         route = Route(
             'POST',
             'moderation/blocked_terms',
@@ -1575,9 +1810,9 @@ class HTTPClient:
                        user_id: str,
                        /,
                        broadcaster_id: str,
-                       user_ids: Set[str],
-                       fetch_limit: Optional[int]
-                       ) -> PaginatedRequest[PData[helix.Moderator], ...]:
+                       user_ids: List[str],
+                       fetch_limit: int
+                       ) -> PaginatedRequest[PaginatedResponseDict[ChannelModeratorDict], ChannelModeratorDict]:
         route = Route('GET', 'moderation/moderators', broadcaster_id=broadcaster_id, user_id=user_ids)
         return PaginatedRequest(self.request, route=route, user_id=user_id, fetch_limit=fetch_limit, max_first=100)
 
@@ -1603,9 +1838,9 @@ class HTTPClient:
                  user_id: str,
                  /,
                  broadcaster_id: str,
-                 user_ids: Set[str],
-                 fetch_limit: Optional[int]
-                 ) -> PaginatedRequest[PData[helix.BaseUser], ...]:
+                 user_ids: List[str],
+                 fetch_limit: int
+                 ) -> PaginatedRequest[PaginatedResponseDict[ChannelVIPDict], ChannelVIPDict]:
         route = Route('GET', 'channels/vips', broadcaster_id=broadcaster_id, user_id=user_ids)
         return PaginatedRequest(self.request, route=route, user_id=user_id, fetch_limit=fetch_limit, max_first=100)
 
@@ -1623,7 +1858,7 @@ class HTTPClient:
                                   broadcaster_id: str,
                                   moderator_id: str,
                                   is_active: bool
-                                  ) -> Response[DataL[helix.ShieldModeStatus]]:
+                                  ) -> Response[ListResponseDict[ShieldModeStatusDict]]:
         route = Route(
             'PUT',
             'moderation/shield_mode',
@@ -1638,7 +1873,7 @@ class HTTPClient:
                                /,
                                broadcaster_id: str,
                                moderator_id: str
-                               ) -> Response[DataL[helix.ShieldModeStatus]]:
+                               ) -> Response[ListResponseDict[ShieldModeStatusDict]]:
         route = Route(
             'GET',
             'moderation/shield_mode',
@@ -1654,7 +1889,7 @@ class HTTPClient:
                                    moderator_id: str,
                                    target_user_id: str,
                                    status: str
-                                   ) -> Response[DataL[helix.SuspiciousUserStatus]]:
+                                   ) -> Response[ListResponseDict[SuspiciousChatUserDict]]:
         route = Route(
             'POST',
             'moderation/suspicious_users',
@@ -1670,7 +1905,7 @@ class HTTPClient:
                                       broadcaster_id: str,
                                       moderator_id: str,
                                       target_user_id: str
-                                      ) -> Response[DataL[helix.SuspiciousUserStatus]]:
+                                      ) -> Response[ListResponseDict[SuspiciousChatUserDict]]:
         route = Route(
             'DELETE',
             'moderation/suspicious_users',
@@ -1684,9 +1919,9 @@ class HTTPClient:
                   user_id: str,
                   /,
                   broadcaster_id: str,
-                  poll_ids: Set[str],
-                  fetch_limit: Optional[int]
-                  ) -> PaginatedRequest[PData[helix.Poll], ...]:
+                  poll_ids: List[str],
+                  fetch_limit: int
+                  ) -> PaginatedRequest[PaginatedResponseDict[PollDict], PollDict]:
         route = Route('GET', 'polls', broadcaster_id=broadcaster_id, id=poll_ids)
         return PaginatedRequest(self.request, route=route, user_id=user_id, fetch_limit=fetch_limit, max_first=20)
 
@@ -1701,7 +1936,7 @@ class HTTPClient:
                     bits_per_vote: int,
                     channel_points_voting_enabled: bool,
                     channel_points_per_vote: int
-                    ) -> Response[DataL[helix.Poll]]:
+                    ) -> Response[ListResponseDict[PollDict]]:
         route = Route('POST', 'polls', broadcaster_id=broadcaster_id)
         body = {
             'title': title,
@@ -1720,7 +1955,7 @@ class HTTPClient:
                  broadcaster_id: str,
                  poll_id: str,
                  status: str
-                 ) -> Response[DataL[helix.Poll]]:
+                 ) -> Response[ListResponseDict[PollDict]]:
         route = Route('PATCH', 'polls', broadcaster_id=broadcaster_id, id=poll_id, status=status)
         return self.request(route, user_id=user_id)
 
@@ -1728,9 +1963,9 @@ class HTTPClient:
                         user_id: str,
                         /,
                         broadcaster_id: str,
-                        prediction_ids: Set[str],
-                        fetch_limit: Optional[int]
-                        ) -> PaginatedRequest[PData[helix.Prediction], ...]:
+                        prediction_ids: List[str],
+                        fetch_limit: int
+                        ) -> PaginatedRequest[PaginatedResponseDict[PredictionDict], PredictionDict]:
         route = Route('GET', 'predictions', broadcaster_id=broadcaster_id, id=prediction_ids)
         return PaginatedRequest(self.request, route=route, user_id=user_id, fetch_limit=fetch_limit, max_first=20)
 
@@ -1741,7 +1976,7 @@ class HTTPClient:
                           title: str,
                           outcomes: List[str],
                           duration: int
-                          ) -> Response[DataL[helix.Prediction]]:
+                          ) -> Response[ListResponseDict[PredictionDict]]:
         route = Route('POST', 'predictions', broadcaster_id=broadcaster_id)
         body = {
             'title': title,
@@ -1756,8 +1991,8 @@ class HTTPClient:
                        broadcaster_id: str,
                        prediction_id: str,
                        status: str,
-                       winning_outcome_id: Optional[str]
-                       ) -> Response[DataL[helix.Prediction]]:
+                       winning_outcome_id: str
+                       ) -> Response[ListResponseDict[PredictionDict]]:
         route = Route(
             'PATCH',
             'predictions',
@@ -1773,7 +2008,7 @@ class HTTPClient:
                    /,
                    from_broadcaster_id: str,
                    to_broadcaster_id: str
-                   ) -> Response[DataL[helix.Raid]]:
+                   ) -> Response[ListResponseDict[RaidDict]]:
         route = Route(
             'POST',
             'raids',
@@ -1791,9 +2026,9 @@ class HTTPClient:
                                        /,
                                        broadcaster_id: str,
                                        is_vacation_enabled: bool,
-                                       vacation_start_time: Optional[str],
-                                       vacation_end_time: Optional[str],
-                                       timezone: Optional[str]
+                                       vacation_start_time: str,
+                                       vacation_end_time: str,
+                                       timezone: str
                                        ) -> Response[None]:
         route = Route('PATCH', 'schedule/settings', broadcaster_id=broadcaster_id)
         body = {
@@ -1811,10 +2046,10 @@ class HTTPClient:
                                                start_time: str,
                                                timezone: str,
                                                is_recurring: bool,
-                                               duration: Optional[int],
-                                               category_id: Optional[str],
-                                               title: Optional[str]
-                                               ) -> Response[Data[helix.ChannelStreamSchedule]]:
+                                               duration: int,
+                                               category_id: str,
+                                               title: str
+                                               ) -> Response[ObjectResponseDict[ChannelScheduleDict]]:
         route = Route('POST', 'schedule/segment', broadcaster_id=broadcaster_id)
         body = {
             'start_time': start_time,
@@ -1831,13 +2066,13 @@ class HTTPClient:
                                                /,
                                                broadcaster_id: str,
                                                segment_id: str,
-                                               start_time: Optional[str],
-                                               duration: Optional[int],
-                                               category_id: Optional[str],
-                                               is_canceled: Optional[bool],
-                                               timezone: Optional[str],
-                                               title: Optional[str]
-                                               ) -> Response[Data[helix.ChannelStreamSchedule]]:
+                                               start_time: str,
+                                               duration: int,
+                                               category_id: str,
+                                               is_canceled: bool,
+                                               timezone: str,
+                                               title: str
+                                               ) -> Response[ObjectResponseDict[ChannelScheduleDict]]:
         route = Route('PATCH', 'schedule/segment', broadcaster_id=broadcaster_id, id=segment_id)
         body = {
             'start_time': start_time,
@@ -1862,8 +2097,8 @@ class HTTPClient:
                              user_id: str,
                              /,
                              user_id_create: str,
-                             description: Optional[str]
-                             ) -> Response[DataL[helix.StreamMarker]]:
+                             description: str
+                             ) -> Response[ListResponseDict[StreamMarkerDict]]:
         route = Route('POST', 'streams/markers')
         body = {'user_id': user_id_create, 'description': description}
         return self.request(route, user_id=user_id, json=body)
@@ -1871,10 +2106,10 @@ class HTTPClient:
     def get_stream_markers(self,
                            user_id: str,
                            /,
-                           user_id_mark: Optional[str],
-                           video_id: Optional[str],
-                           fetch_limit: Optional[int]
-                           ) -> PaginatedRequest[PData[helix.StreamMarker], ...]:
+                           user_id_mark: str,
+                           video_id: str,
+                           fetch_limit: int
+                           ) -> PaginatedRequest[PaginatedResponseDict[StreamMarkersDict], StreamMarkersDict]:
         route = Route('GET', 'streams/markers', user_id=user_id_mark, video_id=video_id)
         return PaginatedRequest(self.request, route=route, user_id=user_id, fetch_limit=fetch_limit, max_first=100)
 
@@ -1882,9 +2117,12 @@ class HTTPClient:
                                       user_id: str,
                                       /,
                                       broadcaster_id: str,
-                                      user_ids: Set[str],
-                                      fetch_limit: Optional[int]
-                                      ) -> PaginatedRequest[PData[helix.UserSubscription], ...]:
+                                      user_ids: List[str],
+                                      fetch_limit: int
+                                      ) -> PaginatedRequest[
+        PaginatedResponseDict[BroadcasterSubscriptionDict],
+        BroadcasterSubscriptionDict
+    ]:
         route = Route('GET', 'subscriptions', broadcaster_id=broadcaster_id, user_id=user_ids)
         return PaginatedRequest(self.request, route=route, user_id=user_id, fetch_limit=fetch_limit, max_first=100)
 
@@ -1893,15 +2131,15 @@ class HTTPClient:
                                 /,
                                 broadcaster_id: str,
                                 user_id_check: str
-                                ) -> Response[DataL[helix.UserSubscription]]:
+                                ) -> Response[ListResponseDict[UserSubscriptionDict]]:
         route = Route('GET', 'subscriptions/user', broadcaster_id=broadcaster_id, user_id=user_id_check)
         return self.request(route, user_id=user_id)
 
     def update_user(self,
                     user_id: str,
                     /,
-                    description: Optional[str]
-                    ) -> Response[DataL[helix.UserInfo]]:
+                    description: str
+                    ) -> Response[ListResponseDict[UserInfoDict]]:
         route = Route('PUT', 'users', description=description)
         return self.request(route, user_id=user_id)
 
@@ -1909,8 +2147,8 @@ class HTTPClient:
                             user_id: str,
                             /,
                             broadcaster_id: str,
-                            fetch_limit: Optional[int]
-                            ) -> PaginatedRequest[PData[helix.BaseUser], ...]:
+                            fetch_limit: int
+                            ) -> PaginatedRequest[PaginatedResponseDict[BlockedUserDict], BlockedUserDict]:
         route = Route('GET', 'users/blocks', broadcaster_id=broadcaster_id)
         return PaginatedRequest(self.request, route=route, user_id=user_id, fetch_limit=fetch_limit, max_first=100)
 
@@ -1918,8 +2156,8 @@ class HTTPClient:
                    user_id: str,
                    /,
                    target_user_id: str,
-                   source_context: Optional[str],
-                   reason: Optional[str]) -> Response[None]:
+                   source_context: str,
+                   reason: str) -> Response[None]:
         route = Route(
             'PUT',
             'users/blocks',
@@ -1933,37 +2171,41 @@ class HTTPClient:
         route = Route('DELETE', 'users/blocks', target_user_id=target_user_id)
         return self.request(route, user_id=user_id)
 
-    def get_user_extensions(self, user_id: str, /,) -> Response[DataL[helix.UserExtension]]:
+    def get_user_extensions(self, user_id: str, /, ) -> Response[ListResponseDict[UserExtensionDict]]:
         route = Route('GET', 'users/extensions/list')
         return self.request(route, user_id=user_id)
 
     def get_user_active_extensions(self,
                                    user_id: str,
                                    /,
-                                   user_id_ext: Optional[str
-                                   ]) -> Response[Data[helix.ActiveUserExtension]]:
+                                   user_id_ext: (str
+                                                )) -> Response[ObjectResponseDict[UserActiveExtensionsDict]]:
         route = Route('GET', 'users/extensions', user_id=user_id_ext)
         return self.request(route, user_id=user_id)
 
     def update_user_extensions(self,
                                user_id: str, /,
                                data: Dict[str, Any]
-                               ) -> Response[Data[helix.UserActiveExtensionUpdate]]:
+                               ) -> Response[ObjectResponseDict[UserActiveExtensionsDict]]:
         route = Route('PUT', 'users/extensions')
         return self.request(route, user_id=user_id, json=data)
 
     def get_extension_live_channels(self,
                                     user_id: str, /,
                                     extension_id: str,
-                                    fetch_limit: Optional[int]
-                                    ) -> PaginatedRequest[PData[helix.ExtensionLiveChannel], ...]:
+                                    fetch_limit: int
+                                    ) -> PaginatedRequest[
+        PaginatedResponseDict[ExtensionLiveChannelDict],
+        ExtensionLiveChannelDict
+    ]:
         route = Route('GET', 'extensions/live', extension_id=extension_id)
         return PaginatedRequest(self.request, route=route, user_id=user_id, fetch_limit=fetch_limit, max_first=100)
 
     def get_extension_channel_configuration(self,
                                             user_id: str, /,
                                             broadcaster_id: str,
-                                            extension_id: str) -> Response[PData[helix.ExtensionConfiguration]]:
+                                            extension_id: str
+                                            ) -> Response[ListResponseDict[ExtensionConfigurationSegmentDict]]:
         route = Route(
             'GET',
             'extensions/configurations',
@@ -1976,29 +2218,29 @@ class HTTPClient:
                                    user_id: str,
                                    /,
                                    broadcaster_id: str,
-                                   game_id: Optional[str] = None,
-                                   language: Optional[str] = None,
-                                   title: Optional[str] = None,
-                                   delay: Optional[int] = None,
-                                   tags: Optional[List[str]] = None,
-                                   content_classification_labels: Optional[Set[str]] = None,
-                                   is_branded_content: Optional[bool] = None
+                                   game_id: str = MISSING,
+                                   language: str = MISSING,
+                                   title: str = MISSING,
+                                   delay: int = MISSING,
+                                   tags: List[str] = MISSING,
+                                   content_classification_labels: List[str] = MISSING,
+                                   is_branded_content: bool = MISSING
                                    ) -> Response[None]:
         route = Route('PATCH', 'channels', broadcaster_id=broadcaster_id)
         body = {}
-        if game_id is not None:
+        if game_id is not MISSING:
             body['game_id'] = game_id
-        if language is not None:
+        if language is not MISSING:
             body['language'] = language
-        if title is not None:
+        if title is not MISSING:
             body['title'] = title
-        if delay is not None:
+        if delay is not MISSING:
             body['delay'] = delay
-        if tags is not None:
+        if tags is not MISSING:
             body['tags'] = tags
-        if content_classification_labels is not None:
+        if content_classification_labels is not MISSING:
             body['content_classification_labels'] = list(content_classification_labels)
-        if is_branded_content is not None:
+        if is_branded_content is not MISSING:
             body['is_branded_content'] = is_branded_content
 
         return self.request(route, user_id=user_id, json=body)
@@ -2007,7 +2249,7 @@ class HTTPClient:
                             user_id: str,
                             /,
                             broadcaster_id: str
-                            ) -> Response[Data[helix.ChannelEditor]]:
+                            ) -> Response[ListResponseDict[ChannelEditorDict]]:
         route = Route('GET', 'channels/editors', broadcaster_id=broadcaster_id)
         return self.request(route, user_id=user_id)
 
@@ -2015,9 +2257,9 @@ class HTTPClient:
                               user_id: str,
                               /,
                               user_id_follows: str,
-                              broadcaster_id: Optional[str] = None,
-                              fetch_limit: Optional[int] = None
-                              ) -> PaginatedRequest[PData[helix.FollowedChannel], ...]:
+                              broadcaster_id: str = MISSING,
+                              fetch_limit: int = MISSING
+                              ) -> PaginatedRequest[PaginatedResponseDict[FollowedChannelDict], FollowedChannelDict]:
         route = Route('GET', 'channels/followed', user_id=user_id_follows, broadcaster_id=broadcaster_id)
         return PaginatedRequest(self.request, route=route, user_id=user_id, fetch_limit=fetch_limit, max_first=100)
 
@@ -2025,18 +2267,193 @@ class HTTPClient:
                               user_id: str,
                               /,
                               broadcaster_id: str,
-                              user_id_check: Optional[str] = None,
-                              fetch_limit: Optional[int] = None
-                              ) -> PaginatedRequest[PData[helix.ChannelFollower], ...]:
+                              user_id_check: str = MISSING,
+                              fetch_limit: int = MISSING
+                              ) -> PaginatedRequest[PaginatedResponseDict[ChannelFollowerDict], ChannelFollowerDict]:
         route = Route('GET', 'channels/followers', broadcaster_id=broadcaster_id, user_id=user_id_check)
         return PaginatedRequest(self.request, route=route, user_id=user_id, fetch_limit=fetch_limit, max_first=100)
 
-    def get_stream_key(self, user_id: str, /, broadcaster_id: str) -> Response[DataL[helix.StreamKey]]:
+    def get_stream_key(self, user_id: str, /, broadcaster_id: str) -> Response[ListResponseDict[StreamKeyDict]]:
         route = Route('GET', 'streams/key', broadcaster_id=broadcaster_id)
         return self.request(route, user_id=user_id)
 
-    def get_hype_train_status(self, user_id: str, /, broadcaster_id: str) -> Response[DataL[helix.HypeTrainStatus]]:
+    def get_hype_train_status(self,
+                              user_id: str,
+                              /,
+                              broadcaster_id: str
+                              ) -> Response[ListResponseDict[HypeTrainStatusDict]]:
         route = Route('GET', 'hypetrain/status', broadcaster_id=broadcaster_id)
         return self.request(route, user_id=user_id)
 
+    def get_custom_rewards(self,
+                           user_id: str,
+                           /,
+                           broadcaster_id: str,
+                           reward_ids: List[str],
+                           only_manageable_rewards: bool
+                           ) -> Response[ListResponseDict[CustomRewardDict]]:
+        route = Route(
+            'GET',
+            'channel_points/custom_rewards',
+            broadcaster_id=broadcaster_id,
+            id=reward_ids,
+            only_manageable_rewards=only_manageable_rewards
+        )
+        return self.request(route, user_id=user_id)
 
+    def create_custom_reward(self,
+                             user_id: str,
+                             /,
+                             broadcaster_id: str,
+                             title: str,
+                             cost: int,
+                             prompt: str,
+                             is_enabled: bool,
+                             background_color: str,
+                             is_user_input_required: bool,
+                             is_max_per_stream_enabled: bool,
+                             max_per_stream: int,
+                             is_max_per_user_per_stream_enabled: bool,
+                             max_per_user_per_stream: int,
+                             is_global_cooldown_enabled: bool,
+                             global_cooldown_seconds: int,
+                             should_redemptions_skip_request_queue: bool
+                             ) -> Response[ListResponseDict[CustomRewardDict]]:
+        route = Route('POST', 'channel_points/custom_rewards', broadcaster_id=broadcaster_id)
+        body: Dict[str, Any] = {'title': title, 'cost': cost}
+        if prompt is not MISSING:
+            body['prompt'] = prompt
+        if is_enabled is not MISSING:
+            body['is_enabled'] = is_enabled
+        if background_color is not MISSING:
+            body['background_color'] = background_color
+        if is_user_input_required is not MISSING:
+            body['is_user_input_required'] = is_user_input_required
+        if is_max_per_stream_enabled is not MISSING:
+            body['is_max_per_stream_enabled'] = is_max_per_stream_enabled
+        if max_per_stream is not MISSING:
+            body['max_per_stream'] = max_per_stream
+        if is_max_per_user_per_stream_enabled is not MISSING:
+            body['is_max_per_user_per_stream_enabled'] = is_max_per_user_per_stream_enabled
+        if max_per_user_per_stream is not MISSING:
+            body['max_per_user_per_stream'] = max_per_user_per_stream
+        if is_global_cooldown_enabled is not MISSING:
+            body['is_global_cooldown_enabled'] = is_global_cooldown_enabled
+        if global_cooldown_seconds is not MISSING:
+            body['global_cooldown_seconds'] = global_cooldown_seconds
+        if should_redemptions_skip_request_queue is not MISSING:
+            body['should_redemptions_skip_request_queue'] = should_redemptions_skip_request_queue
+        return self.request(route, user_id=user_id, json=body)
+
+    def update_custom_reward(self,
+                             user_id: str,
+                             /,
+                             broadcaster_id: str,
+                             reward_id: str,
+                             title: str,
+                             prompt: str,
+                             cost: int,
+                             background_color: str,
+                             is_enabled: bool,
+                             is_user_input_required: bool,
+                             is_max_per_stream_enabled: bool,
+                             max_per_stream: int,
+                             is_max_per_user_per_stream_enabled: bool,
+                             max_per_user_per_stream: int,
+                             is_global_cooldown_enabled: bool,
+                             global_cooldown_seconds: int,
+                             is_paused: bool,
+                             should_redemptions_skip_request_queue: bool
+                             ) -> Response[ListResponseDict[CustomRewardDict]]:
+        route = Route(
+            'PATCH',
+            'channel_points/custom_rewards',
+            broadcaster_id=broadcaster_id,
+            id=reward_id
+        )
+        body: Dict[str, Any] = {}
+        if title is not MISSING:
+            body['title'] = title
+        if prompt is not MISSING:
+            body['prompt'] = prompt
+        if cost is not MISSING:
+            body['cost'] = cost
+        if background_color is not MISSING:
+            body['background_color'] = background_color
+        if is_enabled is not MISSING:
+            body['is_enabled'] = is_enabled
+        if is_user_input_required is not MISSING:
+            body['is_user_input_required'] = is_user_input_required
+        if is_max_per_stream_enabled is not MISSING:
+            body['is_max_per_stream_enabled'] = is_max_per_stream_enabled
+        if max_per_stream is not MISSING:
+            body['max_per_stream'] = max_per_stream
+        if is_max_per_user_per_stream_enabled is not MISSING:
+            body['is_max_per_user_per_stream_enabled'] = is_max_per_user_per_stream_enabled
+        if max_per_user_per_stream is not MISSING:
+            body['max_per_user_per_stream'] = max_per_user_per_stream
+        if is_global_cooldown_enabled is not MISSING:
+            body['is_global_cooldown_enabled'] = is_global_cooldown_enabled
+        if global_cooldown_seconds is not MISSING:
+            body['global_cooldown_seconds'] = global_cooldown_seconds
+        if is_paused is not MISSING:
+            body['is_paused'] = is_paused
+        if should_redemptions_skip_request_queue is not MISSING:
+            body['should_redemptions_skip_request_queue'] = should_redemptions_skip_request_queue
+        return self.request(route, user_id=user_id, json=body)
+
+    def delete_custom_reward(self,
+                             user_id: str,
+                             /,
+                             broadcaster_id: str,
+                             reward_id: str
+                             ) -> Response[None]:
+        route = Route(
+            'DELETE',
+            'channel_points/custom_rewards',
+            broadcaster_id=broadcaster_id,
+            id=reward_id
+        )
+        return self.request(route, user_id=user_id)
+
+    def get_custom_reward_redemptions(self,
+                                      user_id: str,
+                                      /,
+                                      broadcaster_id: str,
+                                      reward_id: str,
+                                      redemption_ids: List[str],
+                                      status: str,
+                                      sort: str,
+                                      fetch_limit: int
+                                      ) -> PaginatedRequest[
+        PaginatedResponseDict[CustomRewardRedemptionDict],
+        CustomRewardRedemptionDict
+    ]:
+        route = Route(
+            'GET',
+            'channel_points/custom_rewards/redemptions',
+            broadcaster_id=broadcaster_id,
+            reward_id=reward_id,
+            id=redemption_ids,
+            status=status,
+            sort=sort
+        )
+        return PaginatedRequest(self.request, route=route, user_id=user_id, fetch_limit=fetch_limit, max_first=50)
+
+    def update_redemption_status(self,
+                                 user_id: str,
+                                 /,
+                                 broadcaster_id: str,
+                                 reward_id: str,
+                                 redemption_ids: List[str],
+                                 status: str
+                                 ) -> Response[ListResponseDict[CustomRewardRedemptionDict]]:
+        route = Route(
+            'PATCH',
+            'channel_points/custom_rewards/redemptions',
+            broadcaster_id=broadcaster_id,
+            reward_id=reward_id,
+            id=redemption_ids
+        )
+        body = {'status': status}
+        return self.request(route, user_id=user_id, json=body)

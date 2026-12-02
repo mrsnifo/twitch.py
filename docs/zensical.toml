@@ -27,14 +27,16 @@ nav = [
         { "Index" = "reference/eventsub/index.md" },
         { "Client" = "reference/eventsub/client.md" },
         { "Classes" = "reference/eventsub/classes.md" },
+        { "Events" = "reference/eventsub/events.md" },
         { "Models" = "reference/eventsub/models.md" },
         { "Errors" = "reference/eventsub/errors.md" },
         { "Debug" = "reference/eventsub/debug.md" }
     ]},
-    { "OAuth" = [
-        { "Flows" = "reference/oauth/flows.md" },
-        { "Scopes" = "reference/oauth/scopes.md" },
-        { "Models" = "reference/oauth/models.md" }
+    { "Auth" = [
+        { "Helpers" = "reference/auth/helpers.md" },
+        { "Examples" = "reference/auth/examples.md" },
+        { "Scopes" = "reference/auth/scopes.md" },
+        { "Tokens" = "reference/auth/tokens.md" }
     ]},
     { "Extensions" = [
         { "Tasks" = "ext/tasks.md" }
@@ -47,6 +49,7 @@ language = "en"
 
 features = [
     "announce.dismiss",
+    "content.action.copy",
     "content.code.annotate",
     "content.code.copy",
     "content.code.select",
@@ -94,7 +97,7 @@ code = "Jetbrains Mono"
 
 [project.theme.icon]
 logo = "lucide/book-open-text"
-repo = "lucide/github"
+repo = "fontawesome/brands/github"
 
 
 [[project.extra.social]]
@@ -121,3 +124,18 @@ docstring_style = "numpy"
 inherited_members = true
 show_source = false
 show_root_heading = true
+
+[project.plugins.llmstxt]
+full_output = "llms-full.txt"
+
+[project.plugins.llmstxt.sections]
+"Getting started" = [
+    "index.md",
+    "concepts.md",
+    "quickstart.md",
+    "logging.md",
+]
+"Reference" = ["reference/app/*.md"]
+"Eventsub" = ["reference/eventsub/*.md"]
+"Auth" = ["reference/auth/*.md"]
+"Extensions" = ["ext/*.md"]

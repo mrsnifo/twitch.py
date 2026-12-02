@@ -1,7 +1,7 @@
 """
 The MIT License (MIT)
 
-Copyright (c) 2026-present mrsnifo
+Copyright (c) 2026-present Snifo
 
 Permission is hereby granted, free of charge, to any person obtaining a
 copy of this software and associated documentation files (the "Software"),
@@ -24,8 +24,9 @@ DEALINGS IN THE SOFTWARE.
 
 from __future__ import annotations
 
-from typing import Optional, Dict, Any, Union
+from typing import Dict, Any, Union
 from aiohttp import ClientResponse
+from .utils import MISSING
 
 __all__ = ('TwitchException',
            'ClientException',
@@ -51,6 +52,7 @@ class ClientException(TwitchException):
     """ Exception raised when an operation in the Client class fails."""
     pass
 
+
 class HTTPException(TwitchException):
     """
     Exception raised for failed HTTP requests to the Twitch API.
@@ -69,7 +71,7 @@ class HTTPException(TwitchException):
         The response headers from aiohttp.
     """
 
-    def __init__(self, response: ClientResponse, message: Optional[Union[str, Dict[str, Any]]] = None):
+    def __init__(self, response: ClientResponse, message: Union[str, Dict[str, Any]] = MISSING):
         self.response = response
         self.status = getattr(response, 'status', 0)
         self.headers = dict(response.headers) if hasattr(response, 'headers') else {}

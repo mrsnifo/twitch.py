@@ -1,20 +1,21 @@
-from twitch.eventsub import ClientUser, Event, ChannelFollowEvent, ChannelChatMessageEvent
-from twitch.oauth import DeviceCodeFlow, Scopes
+from twitch import App
+from twitch.auth import Scope
+from twitch.eventsub import ClientUser, Event, ChannelFollow, ChannelChatMessage
 import asyncio
 
 
 class Bot(ClientUser):
 
-    async def on_channel_follow_v2(self, message: Event[ChannelFollowEvent]):
+    async def on_channel_follow_v2(self, message: Event[ChannelFollow]):
         """Called when someone follows your channel."""
-        follower_name = message.event.user.name
+        follower_name = message.payload.event.user.name
         welcome_message = f"Welcome to the stream, @{follower_name}! Thanks for hitting that follow button!"
         await self.user.send_chat_message(welcome_message)
 
-    async def on_chat_message_v1(self, message: Event[ChannelChatMessageEvent]):
+    async def on_chat_message_v1(self, message: Event[ChannelChatMessage]):
         """Called when someone sends a chat message."""
-        username = message.event.chatter.name
-        msg = message.event.message.text.lower()
+        username = message.payload.event.chatter.name
+        msg = message.payload.event.message.text.lower()
 
         if msg.startswith('!hello'):
             greeting = f"Hello there, @{username}! Hope you're enjoying the stream!"
@@ -28,30 +29,28 @@ class Bot(ClientUser):
         """Called when the bot connects successfully."""
 
         await self.eventsub.channel_follow()
-        await self.eventsub.channel_chat_message()
+        await self.eventsub.chat_message()
 
         print("Bot is ready and connected to Twitch!")
 
 
 
 async def main():
-    bot = Bot('CLIENT_ID', 'CLIENT_SECRET')
-
-    async with DeviceCodeFlow.from_app(bot) as flow:
+    async with App('CLIENT_ID', 'CLIENT_SECRET') as app:
         # Request device code for user authorization
-        device_code = await flow.request_device_code({
-            Scopes.MODERATOR_READ_FOLLOWERS,
-            Scopes.USER_READ_CHAT,
-            Scopes.USER_WRITE_CHAT
-        })
+        device_code = await app.application.request_device_code([
+            Scope.MODERATOR_READ_FOLLOWERS,
+            Scope.USER_READ_CHAT,
+            Scope.USER_WRITE_CHAT,
+        ])
 
         # Display authorization instructions to user
         print(f"Go to: {device_code.verification_uri}")
         print(f"Enter code: {device_code.user_code}")
 
-        token = await flow.wait_for_device_token(device_code.device_code)
+        token = await app.application.exchange_device_code(device_code.device_code)
 
-    async with bot:
+    async with Bot('CLIENT_ID', 'CLIENT_SECRET') as bot:
         await bot.start(token.access_token, token.refresh_token)
 
 asyncio.run(main())

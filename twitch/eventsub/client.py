@@ -1,7 +1,7 @@
 """
 The MIT License (MIT)
 
-Copyright (c) 2026-present mrsnifo
+Copyright (c) 2026-present Snifo
 
 Permission is hereby granted, free of charge, to any person obtaining a
 copy of this software and associated documentation files (the "Software"),
@@ -24,15 +24,16 @@ DEALINGS IN THE SOFTWARE.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Type, Optional, Dict, Tuple, TYPE_CHECKING, Set
+from typing import Any, Callable, TYPE_CHECKING, List
 from ..errors import HTTPException, TokenError, Unauthorized, NotFound
-from ..state import ClientConnectionState, ClientUserConnectionState
 from .errors import ConnectionClosed, ShardError, ShardNotFound
 from .gateway import EventSubWebSocket, ReconnectWebSocket
 from .event import UserEvents, AppEvents
+from .state import ClientConnectionState, ClientUserConnectionState
 from types import TracebackType
 from ..app import App
 from .. import utils
+from ..utils import MISSING
 import logging
 import asyncio
 import aiohttp
@@ -57,6 +58,7 @@ class _LoopSentinel:
         )
         raise AttributeError(msg)
 
+
 _loop: Any = _LoopSentinel()
 
 
@@ -70,9 +72,9 @@ class BaseClient(App):
         super().__init__(client_id, client_secret, **options)
         self.ws: EventSubWebSocket = None  # type: ignore
         self.loop: asyncio.AbstractEventLoop = _loop
-        self._ready: Optional[asyncio.Event] = None
-        self._closing_task: Optional[asyncio.Task] = None
-        self._token_task: Optional[asyncio.Task] = None
+        self._ready: asyncio.Event | None = None
+        self._closing_task: asyncio.Task | None = None
+        self._token_task: asyncio.Task | None = None
 
     def is_closed(self) -> bool:
         """
@@ -102,9 +104,9 @@ class BaseClient(App):
 
     async def __aexit__(
             self,
-            exc_type: Optional[Type[BaseException]],
-            exc_value: Optional[BaseException],
-            traceback: Optional[TracebackType]
+            exc_type: type[BaseException] | None,
+            exc_value: BaseException | None,
+            traceback: TracebackType | None
     ) -> None:
         if self._closing_task:
             await self._closing_task
@@ -225,12 +227,12 @@ class BaseClient(App):
             error, event_method, args, kwargs
         )
 
-    def add_token(self, user_id: str, access_token: str, refresh_token: Optional[str]) -> UserAPI:
+    def add_token(self, user_id: str, access_token: str, refresh_token: str | None) -> UserAPI:
         user = super().add_token(user_id, access_token, refresh_token)
         self.dispatch('token_update', user_id, access_token, refresh_token)
         return user
 
-    async def add_user(self, access_token: str, refresh_token: Optional[str]) -> UserAPI:
+    async def add_user(self, access_token: str, refresh_token: str | None) -> UserAPI:
         user = await super().add_user(access_token, refresh_token)
         tokens = self.tokens.get(user.id)
         self.dispatch('token_update', user.id, tokens[0], tokens[1])
@@ -300,7 +302,7 @@ class BaseClient(App):
                 )
                 await asyncio.sleep(delay)
 
-    async def authorize(self, token: Optional[str] = None, /) -> None:
+    async def authorize(self, token: str = MISSING, /) -> None:
         if self.loop is _loop:
             self._async_setup()
 
@@ -376,13 +378,13 @@ class ClientApp(BaseClient):
         - ignore_conflict: bool
             If True, ignores subscription conflicts and returns existing
             subscription. If False, raises conflict errors. Default False.
-        - connector: Optional[aiohttp.BaseConnector]
+        - connector: aiohttp.BaseConnector | None
             Custom HTTP connector for the session.
-        - proxy: Optional[str]
+        - proxy: str | None
             Proxy server URL for HTTP requests.
-        - proxy_auth: Optional[aiohttp.BasicAuth]
+        - proxy_auth: aiohttp.BasicAuth | None
             Authentication credentials for proxy server.
-        - http_trace: Optional[aiohttp.TraceConfig]
+        - http_trace: aiohttp.TraceConfig | None
             HTTP tracing configuration for debugging.
     """
 
@@ -442,19 +444,19 @@ class ClientApp(BaseClient):
                 'session_id': session_id
             }
         }
-        data = await self.application.update_conduit_shards(conduit_id, (shard,))
+        data = await self.application.update_conduit_shards(conduit_id, [shard, ])
         if data.errors:
             raise ShardError(shard_id, data.errors[0].code, data.errors[0].message)
         self.dispatch('shard_connect', shard_id)
 
-    async def authorize(self, token: Optional[str] = None, /, *, conduit_id: Optional[str] = None) -> None:
+    async def authorize(self, token: str = MISSING, /, *, conduit_id: str = MISSING) -> None:
         await super().authorize(token)
         self._connection.events = AppEvents(self.http.client_id, state=self._connection, conduit_id=conduit_id)
         self.dispatch('ready')
         if self._ready is not None:
             self._ready.set()
 
-    async def connect(self, conduit_id: str, *, shard_ids: Tuple[int, ...], reconnect: bool = True) -> None:
+    async def connect(self, conduit_id: str, *, shard_ids: List[int], reconnect: bool = True) -> None:
         """
         Connect to Twitch EventSub WebSocket with shard management.
 
@@ -469,8 +471,8 @@ class ClientApp(BaseClient):
         ----------
         conduit_id: str
             The conduit ID for event subscriptions.
-        shard_ids: Tuple[int, ...]
-            Tuple of shard IDs to check for availability. The first non-enabled shard will be used for the connection.
+        shard_ids: List[int]
+            List of shard IDs to check for availability. The first non-enabled shard will be used for the connection.
         reconnect: bool
             Whether to automatically reconnect on connection failures.
 
@@ -544,7 +546,7 @@ class ClientApp(BaseClient):
                 ws_params.pop('gateway', None)
                 await asyncio.sleep(delay)
 
-    async def start(self, conduit_id: str, *, shard_ids: Tuple[int, ...] = (0,),  reconnect: bool = True) -> None:
+    async def start(self, conduit_id: str, *, shard_ids: List[int] = MISSING, reconnect: bool = True) -> None:
         """
         Start the client by authorizing and connecting.
 
@@ -559,22 +561,24 @@ class ClientApp(BaseClient):
         ----------
         conduit_id: str
             The conduit ID for event subscriptions.
-        shard_ids: Tuple[int, ...]
-            Tuple of shard IDs to create connections for.
+        shard_ids: List[int]
+            List of shard IDs to create connections for.
         reconnect: bool
             Whether to automatically reconnect on connection failures.
         """
+        if shard_ids is MISSING:
+            shard_ids = [0]
         await self.authorize(conduit_id=conduit_id)
         await self.connect(conduit_id, shard_ids=shard_ids, reconnect=reconnect)
 
     def run(
             self,
             conduit_id: str,
-            shard_ids: Tuple[int, ...] = (0,),
+            shard_ids: List[int] = MISSING,
             *,
             reconnect: bool = True,
-            log_handler: Optional[logging.Handler] = None,
-            log_level: Optional[int] = None,
+            log_handler: logging.Handler = MISSING,
+            log_level: int = MISSING,
             root_logger: bool = False
     ) -> None:
         """
@@ -591,18 +595,18 @@ class ClientApp(BaseClient):
         ----------
         conduit_id: str
             The conduit ID for event subscriptions.
-        shard_ids: Tuple[int, ...]
-            Tuple of shard IDs to create connections for.
+        shard_ids: List[int]
+            List of shard IDs to create connections for.
         reconnect: bool
             Whether to automatically reconnect on connection failures.
-        log_handler: Optional[logging.Handler]
-            Custom logging handler. If None, uses default setup.
-        log_level: Optional[int]
-            Logging level. If None, uses default level.
+        log_handler: logging.Handler, Optional
+            Custom logging handler. If MISSING, uses default setup.
+        log_level: int, Optional
+            Logging level. If MISSING, uses default level.
         root_logger: bool
             Whether to configure the root logger.
         """
-        if log_handler is None:
+        if log_handler is MISSING:
             utils.setup_logging(handler=log_handler, level=log_level, root=root_logger)
 
         async def runner() -> None:
@@ -634,13 +638,13 @@ class ClientUser(BaseClient):
         - ignore_conflict: bool
             If True, ignores subscription conflicts and returns existing
             subscription. If False, raises conflict errors. Default False.
-        - connector: Optional[aiohttp.BaseConnector]
+        - connector: aiohttp.BaseConnector | None
             Custom HTTP connector for the session.
-        - proxy: Optional[str]
+        - proxy: str | None
             Proxy server URL for HTTP requests.
-        - proxy_auth: Optional[aiohttp.BasicAuth]
+        - proxy_auth: aiohttp.BasicAuth | None
             Authentication credentials for proxy server.
-        - http_trace: Optional[aiohttp.TraceConfig]
+        - http_trace: aiohttp.TraceConfig | None
             HTTP tracing configuration for debugging.
     """
 
@@ -648,14 +652,13 @@ class ClientUser(BaseClient):
         _connection: ClientUserConnectionState
 
     def __init__(self, client_id: str, client_secret: str, **options: Any):
-        self.__user: Optional[UserAPI] = None
-        self._event_names: Set[str] = set()
+        self.__user: UserAPI | None = None
+        self._event_names: set[str] = set()
 
-
-        self._handlers: Dict[str, Callable[..., None]] = {
+        self._handlers: dict[str, Callable[..., None]] = {
             'websocket_ready': self._handle_websocket_ready
         }
-        self._websocket_ready: Optional[asyncio.Event] = None
+        self._websocket_ready: asyncio.Event | None = None
 
         super().__init__(client_id, client_secret, **options)
         self._connection._get_websocket = self._get_websocket
@@ -715,7 +718,7 @@ class ClientUser(BaseClient):
             **options
         )
 
-    def _get_websocket(self) -> Optional[EventSubWebSocket]:
+    def _get_websocket(self) -> EventSubWebSocket | None:
         """Return the WebSocket instance if it's an EventSub WebSocket, otherwise None."""
         return self.ws if isinstance(self.ws, EventSubWebSocket) else None
 
@@ -780,7 +783,7 @@ class ClientUser(BaseClient):
         if self._ready is not None:
             self._ready.set()
 
-    async def login(self, access_token: str, refresh_token: Optional[str], register_events: bool = True) -> None:
+    async def login(self, access_token: str, refresh_token: str = MISSING, register_events: bool = True) -> None:
         """
         Authenticate a user with access and refresh tokens.
 
@@ -788,7 +791,7 @@ class ClientUser(BaseClient):
         ----------
         access_token: str
             Valid Twitch user access token.
-        refresh_token: Optional[str]
+        refresh_token: str, Optional
             Optional refresh token for automatic token renewal.
         register_events: bool
             Use this to automatically register events you added using the `@event` decorator.
@@ -812,7 +815,8 @@ class ClientUser(BaseClient):
             self,
             *,
             reconnect: bool = True,
-            mock_url: Optional[str] = None
+            mock_http_url: str = MISSING,
+            mock_gateway_url: str = MISSING
     ) -> None:
         """
         Connect to Twitch EventSub WebSocket with automatic reconnection.
@@ -826,10 +830,17 @@ class ClientUser(BaseClient):
         ----------
         reconnect: bool
             Whether to automatically reconnect on connection failures.
-        mock_url: Optional[str]
-            Mock WebSocket URL for testing purposes. If provided,
-            the client will connect to this URL instead of the official
-            Twitch EventSub endpoint.
+        mock_http_url: str, Optional
+            Mock server's HTTP base URL. Must be fully formatted and include
+            the scheme. Must end with a trailing slash because the request path
+            is appended directly to it.
+
+            Example: 'http://127.0.0.1:8080/'
+        mock_gateway_url: str, Optional
+            Mock server's WebSocket gateway URL. Must be fully formatted
+            and include the scheme.
+
+            Example: 'ws://127.0.0.1:8080/ws'
 
         Raises
         ------
@@ -839,10 +850,13 @@ class ClientUser(BaseClient):
         backoff = utils.ExponentialBackoff()
         ws_params = {}
 
-        mock_gateway = None
-        if mock_url:
-            self.http.mock_url, mock_gateway = utils.parse_mock_urls(mock_url)
-            ws_params['gateway'] = mock_gateway
+        if mock_http_url is not MISSING:
+            self.http.mock_url = mock_http_url
+
+        if mock_gateway_url is not MISSING:
+            ws_params['gateway'] = mock_gateway_url
+
+        mock_gateway = mock_gateway_url
 
         is_initial = True
         while not self.is_closed():
@@ -907,11 +921,12 @@ class ClientUser(BaseClient):
     async def start(
             self,
             access_token: str,
-            refresh_token: Optional[str] = None,
+            refresh_token: str = MISSING,
             *,
             register_events: bool = True,
             reconnect: bool = True,
-            mock_url: Optional[str] = None,
+            mock_http_url: str = MISSING,
+            mock_gateway_url: str = MISSING
     ) -> None:
         """
         Start the client by authorizing, logging in, and connecting.
@@ -920,14 +935,23 @@ class ClientUser(BaseClient):
         ----------
         access_token: str
             Valid Twitch user access token.
-        refresh_token: Optional[str]
+        refresh_token: str, Optional
             Optional refresh token for automatic token renewal.
         register_events: bool
             Use this to automatically register events you added using the `@event` decorator.
         reconnect: bool
             Whether to automatically reconnect on connection failures.
-        mock_url: Optional[str]
-            Mock WebSocket URL for testing purposes.
+        mock_http_url: str, Optional
+            Mock server's HTTP base URL. Must be fully formatted and include
+            the scheme. Must end with a trailing slash because the request path
+            is appended directly to it.
+
+            Example: 'http://127.0.0.1:8080/'
+        mock_gateway_url: str, Optional
+            Mock server's WebSocket gateway URL. Must be fully formatted
+            and include the scheme.
+
+            Example: 'ws://127.0.0.1:8080/ws'
 
         Raises
         ------
@@ -942,18 +966,19 @@ class ClientUser(BaseClient):
         """
         await self.authorize()
         await self.login(access_token, refresh_token, register_events)
-        await self.connect(reconnect=reconnect, mock_url=mock_url)
+        await self.connect(reconnect=reconnect, mock_http_url=mock_http_url, mock_gateway_url=mock_gateway_url)
 
     def run(
             self,
             access_token: str,
-            refresh_token: Optional[str] = None,
+            refresh_token: str = MISSING,
             *,
-            register_events: bool= True,
+            register_events: bool = True,
             reconnect: bool = True,
-            mock_url: Optional[str] = None,
-            log_handler: Optional[logging.Handler] = None,
-            log_level: Optional[int] = None,
+            mock_http_url: str = MISSING,
+            mock_gateway_url: str = MISSING,
+            log_handler: logging.Handler = MISSING,
+            log_level: int = MISSING,
             root_logger: bool = False
     ) -> None:
         """
@@ -968,22 +993,31 @@ class ClientUser(BaseClient):
         ----------
         access_token: str
             Valid Twitch user access token.
-        refresh_token: Optional[str]
+        refresh_token: str, Optional
             Optional refresh token for automatic token renewal.
         register_events: bool
             Use this to automatically register events you added using the `@event` decorator.
         reconnect: bool
             Whether to automatically reconnect on connection failures.
-        mock_url: Optional[str]
-            Mock WebSocket URL for testing purposes.
-        log_handler: Optional[logging.Handler]
-            Custom logging handler. If None, uses default setup.
-        log_level: Optional[int]
-            Logging level. If None, uses default level.
+        mock_http_url: str, Optional
+            Mock server's HTTP base URL. Must be fully formatted and include
+            the scheme. Must end with a trailing slash because the request path
+            is appended directly to it.
+
+            Example: 'http://127.0.0.1:8080/'
+        mock_gateway_url: str, Optional
+            Mock server's WebSocket gateway URL. Must be fully formatted
+            and include the scheme.
+
+            Example: 'ws://127.0.0.1:8080/ws'
+        log_handler: logging.Handler, Optional
+            Custom logging handler. If MISSING, uses default setup.
+        log_level: int, Optional
+            Logging level. If MISSING, uses default level.
         root_logger: bool
             Whether to configure the root logger. Default False.
         """
-        if log_handler is None:
+        if log_handler is MISSING:
             utils.setup_logging(handler=log_handler, level=log_level, root=root_logger)
 
         async def runner() -> None:
@@ -992,7 +1026,8 @@ class ClientUser(BaseClient):
                     access_token,
                     refresh_token,
                     reconnect=reconnect,
-                    mock_url=mock_url,
+                    mock_http_url=mock_http_url,
+                    mock_gateway_url=mock_gateway_url,
                     register_events=register_events
                 )
 

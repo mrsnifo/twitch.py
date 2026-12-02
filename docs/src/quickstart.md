@@ -1,5 +1,5 @@
 ---
-description: "Get started with twitch.py. Learn how to install the library, set up your Twitch app, and choose the right approach for your bot with code examples for App, ClientUser, and ClientApp."
+description: "Get started with twitch.py. Learn how to install the library, set up your Twitch app, and choose the right approach for your bot with code examples for App, ClientUser, ClientApp, and MultiShardClientApp."
 icon: lucide/zap
 hide:
   - toc
@@ -11,7 +11,7 @@ search:
 
 ## Prerequisites
 
-- Python 3.9 or higher
+- Python 3.11 or higher
 - A Twitch account
 
 ## Step 1: Create a Twitch Application
@@ -35,23 +35,36 @@ pip install twitch.py
 For `ClientUser` and `ClientApp`, you'll need a user access token.
 
 ```python
-from twitch.oauth import DeviceCodeFlow, Scopes
+from twitch import App, BadRequest
+from twitch.auth import Scope
 import asyncio
 
-async def main():
-    async with DeviceCodeFlow('CLIENT_ID', 'CLIENT_SECRET') as flow:
-        device_code = await flow.request_device_code({
-            Scopes.USER_READ_CHAT,
-            Scopes.USER_WRITE_CHAT,
-            Scopes.MODERATOR_READ_FOLLOWERS
-        })
 
+async def main():
+    async with App('CLIENT_ID', 'CLIENT_SECRET') as flow:
+        # Request a device code with the scopes your bot needs
+        device_code = await flow.application.request_device_code([
+            Scope.USER_READ_CHAT,
+            Scope.USER_WRITE_CHAT,
+            Scope.MODERATOR_READ_FOLLOWERS,
+        ])
+
+        # Show the user how to authorize the app
         print(f"Go to: {device_code.verification_uri}")
         print(f"Enter code: {device_code.user_code}")
 
-        token = await flow.wait_for_device_token(device_code.device_code)
-        print(f"Access Token: {token.access_token}")
-        print(f"Refresh Token: {token.refresh_token}")
+        # Poll until the user authorizes the app
+        while True:
+            try:
+                token = await flow.application.exchange_device_code(device_code.device_code)
+                print(f"Access token: {token.access_token}")
+                break
+            except BadRequest:
+                await asyncio.sleep(3)
+
+        # Add the user to the flow with tokens for future use
+        await flow.add_user(token.access_token, token.refresh_token)
+
 
 asyncio.run(main())
 ```
@@ -81,15 +94,15 @@ Save the tokens, because you'll need them to run your bot.
     Use this for a bot that works only with your own Twitch account.
 
     ```python
-    from twitch.eventsub import ClientUser, Event, ChannelChatMessageEvent
+    from twitch.eventsub import ClientUser, Event, ChannelChatMessage
     import logging
 
     client = ClientUser('YOUR_CLIENT_ID', 'YOUR_CLIENT_SECRET')
 
     @client.event
-    async def on_chat_message_v1(message: Event[ChannelChatMessageEvent]):
-        username = message.event.chatter.name
-        msg = message.event.message.text.lower()
+    async def on_chat_message_v1(message: Event[ChannelChatMessage]):
+        username = message.payload.event.chatter.name
+        msg = message.payload.event.message.text.lower()
 
         if msg == '!hello':
             await client.user.send_chat_message(f"Hello @{username}!")
@@ -102,19 +115,41 @@ Save the tokens, because you'll need them to run your bot.
     Use this for a bot that works across multiple streamers or channels.
 
     ```python
-    from twitch.eventsub import ClientApp, Event, StreamOnlineEvent
+    from twitch.eventsub import ClientApp, Event, StreamOnline
     import logging
 
     client = ClientApp('YOUR_CLIENT_ID', 'YOUR_CLIENT_SECRET')
 
     @client.event
-    async def on_stream_online_v1(message: Event[StreamOnlineEvent]):
-        print(f"{message.event.broadcaster.name} is now live!")
+    async def on_stream_online_v1(message: Event[StreamOnline]):
+        print(f"{message.payload.event.broadcaster.name} is now live!")
 
     @client.event
     async def on_ready():
         user = await client.add_user('USER_ACCESS_TOKEN', 'USER_REFRESH_TOKEN')
         await client.eventsub.stream_online(user.id)
 
-    client.run('YOUR_CONDUIT_ID', shard_ids=(0,), log_level=logging.INFO)
+    client.run('YOUR_CONDUIT_ID', shard_ids=[0], log_level=logging.INFO)
+    ```
+
+=== "MultiShardClientApp"
+
+    Use this for high event volumes, spreading events across multiple shards.
+
+    ```python
+    from twitch.eventsub import MultiShardClientApp, Event, StreamOnline
+    import logging
+
+    client = MultiShardClientApp('YOUR_CLIENT_ID', 'YOUR_CLIENT_SECRET')
+
+    @client.event
+    async def on_stream_online_v1(message: Event[StreamOnline]):
+        print(f"{message.payload.event.broadcaster.name} is now live!")
+
+    @client.event
+    async def on_ready():
+        user = await client.add_user('USER_ACCESS_TOKEN', 'USER_REFRESH_TOKEN')
+        await client.eventsub.stream_online(user.id)
+
+    client.run('YOUR_CONDUIT_ID', shard_ids=[0, 1, 2], log_level=logging.INFO)
     ```

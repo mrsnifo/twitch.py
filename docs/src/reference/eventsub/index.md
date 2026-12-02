@@ -9,7 +9,7 @@ ___
 
 EventSub provides real-time notifications for Twitch events like follows, subscriptions, chat messages, and stream updates.
 
-For other events, check the docstrings of each method in the [Classes](classes.md) section.
+For a full list of supported events and handler names, see [Events](events.md), or check the docstrings of each method in the [Classes](classes.md) section.
 
 ## Basic Events
 

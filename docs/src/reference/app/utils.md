@@ -3,7 +3,21 @@ icon: lucide/wrench
 ---
 
 
-::: twitch.utils.from_iso_string
+::: twitch.utils.parse_datetime
+    options:
+        show_root_heading: true
+        show_root_full_path: false
+
+---
+
+::: twitch.utils.parse_timestamp
+    options:
+        show_root_heading: true
+        show_root_full_path: false
+
+---
+
+::: twitch.utils.utcnow
     options:
         show_root_heading: true
         show_root_full_path: false
@@ -11,13 +25,6 @@ icon: lucide/wrench
 ---
 
 ::: twitch.utils.to_rfc3339_string
-    options:
-        show_root_heading: true
-        show_root_full_path: false
-
----
-
-::: twitch.utils.normalize_timezone
     options:
         show_root_heading: true
         show_root_full_path: false
@@ -38,14 +45,14 @@ icon: lucide/wrench
 
 ---
 
-::: twitch.utils.parse_mock_urls
+::: twitch.utils.ExponentialBackoff
     options:
         show_root_heading: true
         show_root_full_path: false
 
 ---
 
-::: twitch.utils.ExponentialBackoff
+::: twitch.utils.MISSING
     options:
         show_root_heading: true
         show_root_full_path: false

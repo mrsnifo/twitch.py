@@ -1,7 +1,7 @@
 """
 The MIT License (MIT)
 
-Copyright (c) 2026-present mrsnifo
+Copyright (c) 2026-present Snifo
 
 Permission is hereby granted, free of charge, to any person obtaining a
 copy of this software and associated documentation files (the "Software"),
@@ -24,40 +24,112 @@ DEALINGS IN THE SOFTWARE.
 
 from __future__ import annotations
 
-from typing import Optional, Any, Dict, Union, Tuple
-import datetime
-import aiohttp
-import logging
-import yarl
+from datetime import datetime, timezone
+from typing import Any, TYPE_CHECKING
 import json
+import logging
 import time
 
+if TYPE_CHECKING:
+    import aiohttp
+
 __all__ = (
-    'from_iso_string',
-    'to_rfc3339_string',
-    'normalize_timezone',
-    'json_or_text',
-    'setup_logging',
-    'parse_mock_urls',
     'ExponentialBackoff',
+    'MISSING',
+    'json_or_text',
+    'parse_datetime',
+    'parse_timestamp',
+    'setup_logging',
+    'to_rfc3339_string',
+    'utcnow'
 )
 
 
-def from_iso_string(timestamp: str) -> datetime.datetime:
-    """Convert ISO8601 string to datetime object."""
-    return datetime.datetime.fromisoformat(timestamp)
+class _MissingSentinel:
+    """
+    Sentinel type for optional parameters that were not provided.
+    """
 
-def to_rfc3339_string(dt: datetime.datetime) -> str:
-    """Convert datetime to RFC3339 string format for Twitch API."""
+    __slots__ = ()
+
+    def __eq__(self, other) -> bool:
+        return False
+
+    def __bool__(self) -> bool:
+        return False
+
+    def __hash__(self) -> int:
+        return 0
+
+    def __repr__(self):
+        return ''
+
+
+MISSING: Any = _MissingSentinel()
+
+
+def utcnow() -> datetime:
+    """
+    Return the current timezone-aware UTC ``datetime``.
+
+    Returns
+    -------
+    datetime.datetime
+        Current UTC ``datetime``.
+    """
+    return datetime.now(timezone.utc)
+
+
+def parse_datetime(timestamp: str) -> datetime:
+    """
+    Convert an RFC 3339 / ISO 8601 timestamp string to a UTC ``datetime``.
+
+    Parameters
+    ----------
+    timestamp: str
+        ISO 8601 / RFC 3339 formatted timestamp string.
+
+    Returns
+    -------
+    datetime.datetime
+        Timezone-aware ``datetime`` in UTC.
+    """
+    if timestamp.endswith('Z'):
+        timestamp = f"{timestamp[:-1]}+00:00"
+    dt = datetime.fromisoformat(timestamp)
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=datetime.timezone.utc)
-    return dt.isoformat()
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
-def normalize_timezone(dt: datetime.datetime) -> datetime.datetime:
-    """Normalize datetime to have timezone information."""
-    return dt.replace(tzinfo=datetime.timezone.utc) if dt.tzinfo is None else dt
 
-async def json_or_text(response: aiohttp.ClientResponse) -> Union[Dict[str, Any], str]:
+def parse_timestamp(timestamp: int) -> datetime | None:
+    """
+    Convert a Unix timestamp in seconds to a UTC ``datetime``.
+
+    Parameters
+    ----------
+    timestamp: int
+        Unix timestamp in seconds.
+
+    Returns
+    -------
+    datetime.datetime | None
+        Timezone-aware UTC ``datetime`` for positive timestamps, or ``None``
+        if ``timestamp`` is ``0`` or negative.
+    """
+    if timestamp <= 0:
+        return None
+    return datetime.fromtimestamp(timestamp, tz=timezone.utc)
+
+
+def to_rfc3339_string(dt: datetime) -> str:
+    """Convert a ``datetime`` to a UTC RFC 3339 string for the Twitch API."""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).isoformat()
+
+
+async def json_or_text(response: aiohttp.ClientResponse) -> dict[str, Any] | str:
     """Return parsed JSON if possible, otherwise return plain text."""
     body = await response.text(encoding='utf-8')
     content_type = response.headers.get('content-type', '').lower()
@@ -69,8 +141,9 @@ async def json_or_text(response: aiohttp.ClientResponse) -> Union[Dict[str, Any]
     except (ValueError, json.JSONDecodeError):
         return body
 
-def setup_logging(handler: Optional[logging.Handler] = None,
-                  level: Optional[int] = None,
+
+def setup_logging(handler: logging.Handler = MISSING,
+                  level: int = MISSING,
                   root: bool = True
                   ) -> None:
     """Setup logging configuration."""
@@ -86,14 +159,8 @@ def setup_logging(handler: Optional[logging.Handler] = None,
     ))
 
     logger = logging.getLogger() if root else logging.getLogger(__name__.split('.')[0])
-    logger.setLevel(level if level is not None else logging.INFO)
+    logger.setLevel(level if level is not MISSING else logging.INFO)
     logger.addHandler(handler)
-
-def parse_mock_urls(input_url: str) -> Tuple[str, str]:
-    """Parse input URL and return HTTP and WebSocket mock URLs."""
-    url = yarl.URL(input_url)
-    mock_url = f"{url.host}:{url.port}" if url.host else input_url
-    return f"http://{mock_url}/", f"ws://{mock_url}/ws"
 
 
 class ExponentialBackoff:

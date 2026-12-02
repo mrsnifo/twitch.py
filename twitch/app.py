@@ -1,7 +1,7 @@
 """
 The MIT License (MIT)
 
-Copyright (c) 2026-present mrsnifo
+Copyright (c) 2026-present Snifo
 
 Permission is hereby granted, free of charge, to any person obtaining a
 copy of this software and associated documentation files (the "Software"),
@@ -24,16 +24,15 @@ DEALINGS IN THE SOFTWARE.
 
 from __future__ import annotations
 
-from typing import  Any, Tuple, Type, Optional, TYPE_CHECKING
+from typing import Any, Tuple, Type, List
 from types import MappingProxyType, TracebackType
 from .api import AppAPI, UserAPI
 from .errors import TokenError
 from .http import HTTPClient
+from .state import ConnectionState
+from .utils import MISSING
 import aiohttp
 import logging
-
-if TYPE_CHECKING:
-    from .state import ConnectionState
 
 _logger = logging.getLogger(__name__)
 
@@ -59,13 +58,13 @@ class App:
     **options: Any
         Additional configuration options
 
-        - connector: Optional[aiohttp.BaseConnector]
+        - connector: aiohttp.BaseConnector | None
             Custom HTTP connector for the session.
-        - proxy: Optional[str]
+        - proxy: str | None
             Proxy server URL for HTTP requests.
-        - proxy_auth: Optional[aiohttp.BasicAuth]
+        - proxy_auth: aiohttp.BasicAuth | None
             Authentication credentials for proxy server.
-        - http_trace: Optional[aiohttp.TraceConfig]
+        - http_trace: aiohttp.TraceConfig | None
             HTTP tracing configuration for debugging.
 
     Examples
@@ -89,10 +88,10 @@ class App:
             client_secret: str,
             **options: Any
     ) -> None:
-        connector: Optional[aiohttp.BaseConnector] = options.get('connector', None)
-        proxy: Optional[str] = options.pop('proxy', None)
-        proxy_auth: Optional[aiohttp.BasicAuth] = options.pop('proxy_auth', None)
-        http_trace: Optional[aiohttp.TraceConfig] = options.pop('http_trace', None)
+        connector: aiohttp.BaseConnector | None = options.get('connector', None)
+        proxy: str | None = options.pop('proxy', None)
+        proxy_auth: aiohttp.BasicAuth | None = options.pop('proxy_auth', None)
+        http_trace: aiohttp.TraceConfig | None = options.pop('http_trace', None)
         self.http: HTTPClient = HTTPClient(
             client_id,
             client_secret,
@@ -104,25 +103,25 @@ class App:
         self._connection: ConnectionState = self._get_connection_state(**options)
 
     @property
-    def application(self) -> Optional[AppAPI]:
+    def application(self) -> AppAPI | None:
         """
         Get the application API instance.
 
         Returns
         -------
-        Optional[AppAPI]
+        AppAPI | None
             The application API instance if authorized, None otherwise.
         """
         return self._connection.application
 
     @property
-    def tokens(self) -> MappingProxyType[str, Tuple[str, Optional[str]]]:
+    def tokens(self) -> MappingProxyType[str, Tuple[str, str | None]]:
         """
         Get all stored user tokens.
 
         Returns
         -------
-        MappingProxyType[str, Tuple[str, Optional[str]]]
+        MappingProxyType[str, Tuple[str, str | None]]
             Read-only mapping of user IDs to (access_token, refresh_token) tuples.
             Refresh tokens may be None if not provided.
         """
@@ -155,8 +154,6 @@ class App:
 
     def _get_connection_state(self, **options) -> ConnectionState:
         """Create and return a new connection state instance."""
-        # Circular Import.
-        from .state import ConnectionState
         return ConnectionState(http=self.http, **options)
 
     async def __aenter__(self) -> App:
@@ -170,14 +167,14 @@ class App:
 
     async def __aexit__(
             self,
-            exc_type: Optional[Type[BaseException]],
-            exc_value: Optional[BaseException],
-            traceback: Optional[TracebackType]
+            exc_type: Type[BaseException] | None,
+            exc_value: BaseException | None,
+            traceback: TracebackType | None
     ) -> None:
         """Async context manager exit."""
         await self.close()
 
-    def get_token_quota(self, user_id: str) -> Optional[int]:
+    def get_token_quota(self, user_id: str) -> int | None:
         """
         Get the remaining token quota for a specific user.
 
@@ -188,13 +185,13 @@ class App:
 
         Returns
         -------
-        Optional[int]
+        int | None
             The remaining quota count, or None if quota information
             is not available or user doesn't exist.
         """
         return self.http.get_token_quota(user_id)
 
-    def get_token(self, user_id: str) -> Optional[Tuple[str, Optional[str]]]:
+    def get_token(self, user_id: str) -> Tuple[str, List[str]] | None:
         """
         Get stored tokens for a specific user.
 
@@ -208,12 +205,12 @@ class App:
 
         Returns
         -------
-        Optional[Tuple[str, Optional[str]]]
+        Tuple[str, List[str]] | None
             The stored (access_token, refresh_token) tuple, or None if not found.
         """
         return self.tokens.get(user_id)
 
-    def add_token(self, user_id: str, access_token: str, refresh_token: Optional[str]) -> UserAPI:
+    def add_token(self, user_id: str, access_token: str, refresh_token: str | None) -> UserAPI:
         """
         Add or update tokens for a user without validation.
 
@@ -223,7 +220,7 @@ class App:
             The user identifier.
         access_token: str
             The access token for API requests.
-        refresh_token: Optional[str]
+        refresh_token: str | None
             The refresh token for token renewal. Can be None.
 
         Returns
@@ -259,7 +256,7 @@ class App:
         """
         Reset the client to its initial state.
 
-        Clears all internal state including tasks and events.
+        Clears all internal state.
         After calling this method, the client can be reused.
         """
         self._connection.clear()
@@ -269,7 +266,7 @@ class App:
         """Closes the connection to Twitch."""
         await self.http.close()
 
-    async def add_user(self, access_token: str, refresh_token: Optional[str]) -> UserAPI:
+    async def add_user(self, access_token: str, refresh_token: str | None) -> UserAPI:
         """
         Add and validate a new user with provided tokens.
 
@@ -281,7 +278,7 @@ class App:
         ----------
         access_token: str
             The user's access token.
-        refresh_token: Optional[str]
+        refresh_token: str | None
             The user's refresh token for automatic renewal.
 
         Returns
@@ -335,7 +332,7 @@ class App:
             raise TokenError("No token associated with this user ID.")
         return self._connection.store_user(user_id)
 
-    async def authorize(self, *, token: Optional[str] = None) -> None:
+    async def authorize(self, *, token: str = MISSING) -> None:
         """
         Authorize the application for API access.
 
@@ -349,8 +346,8 @@ class App:
 
         Parameters
         ----------
-        token: Optional[str]
-            An optional pre-existing app access token. If None,
+        token: str, Optional
+            An optional pre-existing app access token. If MISSING,
             automatically generates one using client credentials flow.
 
         Raises

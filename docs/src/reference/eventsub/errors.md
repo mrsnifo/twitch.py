@@ -13,3 +13,10 @@ icon: lucide/circle-x
     options:
         show_root_heading: true
         show_root_full_path: false
+
+---
+
+::: twitch.eventsub.errors.ShardNotFound
+    options:
+        show_root_heading: true
+        show_root_full_path: false

@@ -12,7 +12,7 @@ async def my_task(user: UserAPI):
 
 async def main():
     async with App('CLIENT_ID', 'CLIENT_SECRET') as app:
-        user = await app.add_user('USER_ID', 'ACCESS_TOKEN')
+        user = await app.add_user('ACCESS_TOKEN', 'REFRESH_TOKEN')
         await my_task.start(user)
 
 asyncio.run(main())

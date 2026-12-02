@@ -1,7 +1,7 @@
 """
 The MIT License (MIT)
 
-Copyright (c) 2026-present mrsnifo
+Copyright (c) 2026-present Snifo
 
 Permission is hereby granted, free of charge, to any person obtaining a
 copy of this software and associated documentation files (the "Software"),
@@ -22,9 +22,32 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 """
 
-from typing import TypedDict, List
+from typing import Literal, TypedDict, List
 
-class ValidateToken(TypedDict):
+
+class AppAccessTokenDict(TypedDict):
+    access_token: str
+    expires_in: int
+    token_type: str
+
+
+class UserAccessTokenDict(TypedDict):
+    access_token: str
+    expires_in: int
+    refresh_token: str
+    scope: List[str]
+    token_type: str
+
+
+class DeviceAuthorizationDict(TypedDict):
+    device_code: str
+    expires_in: int
+    interval: int
+    user_code: str
+    verification_uri: str
+
+
+class ValidateTokenDict(TypedDict):
     client_id: str
     login: str
     scopes: List[str]
@@ -32,22 +55,46 @@ class ValidateToken(TypedDict):
     expires_in: int
 
 
-class ClientCredentials(TypedDict):
+class ImplicitGrantTokenDict(TypedDict):
     access_token: str
-    expires_in: int
+    scope: List[str]
+    state: str
     token_type: str
 
 
-class DeviceCode(TypedDict):
-    device_code: str
-    user_code: str
-    verification_uri: str
-    expires_in: int
-    interval: int
+AppAccessTokenKey = Literal[
+    'access_token',
+    'expires_in',
+    'token_type'
+]
 
+UserAccessTokenKey = Literal[
+    'access_token',
+    'expires_in',
+    'refresh_token',
+    'scope',
+    'token_type'
+]
 
-class Token(TypedDict):
-    access_token: str
-    refresh_token: str
-    token_type: str
-    scope: List[str] | str
+DeviceAuthorizationKey = Literal[
+    'device_code',
+    'expires_in',
+    'interval',
+    'user_code',
+    'verification_uri'
+]
+
+ValidateTokenKey = Literal[
+    'client_id',
+    'login',
+    'scopes',
+    'user_id',
+    'expires_in'
+]
+
+ImplicitGrantTokenKey = Literal[
+    'access_token',
+    'scope',
+    'state',
+    'token_type'
+]

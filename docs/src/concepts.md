@@ -11,7 +11,7 @@ twitch.py has three main components:
 
 - [**App**](#app) for Helix API calls
 - [**EventSub**](#eventsub) for real-time event notifications
-- [**OAuth**](#oauth) for authentication
+- [**Auth**](#auth) for authentication
 
 ## App
 
@@ -25,7 +25,7 @@ async def main():
     async with App('CLIENT_ID', 'CLIENT_SECRET') as app:
         results = await app.application.search_channels('gaming')
         for channel in results:
-            print(f"{channel.name} - {channel.game_name}")
+            print(f"{channel.display_name} - {channel.game_name}")
 
 asyncio.run(main())
 ```
@@ -45,15 +45,15 @@ EventSub is Twitch's system for real-time event notifications. Instead of checki
 
 
 ```python
-from twitch.eventsub import ClientUser, Event, ChannelChatMessageEvent
+from twitch.eventsub import ClientUser, Event, ChannelChatMessage
 import logging
 
 client = ClientUser('CLIENT_ID', 'CLIENT_SECRET')
 
 @client.event
-async def on_chat_message_v1(self, message: Event[ChannelChatMessageEvent]):
-    if '!hello' in message.event.message.text:
-        await self.user.send_chat_message(f"Hi @{message.event.chatter.name}!")
+async def on_chat_message_v1(message: Event[ChannelChatMessage]):
+    if '!hello' in message.payload.event.message.text:
+        await client.user.send_chat_message(f"Hi @{message.payload.event.chatter.name}!")
 
 client.run('ACCESS_TOKEN', log_level=logging.INFO)
 ```
@@ -63,12 +63,12 @@ client.run('ACCESS_TOKEN', log_level=logging.INFO)
 This is better for bots that work with multiple streamers. It uses conduits and shards to scale.
 
 ```python
-from twitch.eventsub import ClientApp, Event, StreamOnlineEvent
+from twitch.eventsub import ClientApp, Event, StreamOnline
 import logging
 
 class LiveAlert(ClientApp):
-    async def on_stream_online_v1(self, message: Event[StreamOnlineEvent]):
-        print(f"{message.event.broadcaster.name} is now live!")
+    async def on_stream_online_v1(self, message: Event[StreamOnline]):
+        print(f"{message.payload.event.broadcaster.name} is now live!")
 
     async def on_ready(self):
         user = await self.add_user('STREAMER_TOKEN', 'STREAMER_REFRESH')
@@ -78,9 +78,9 @@ alerts = LiveAlert('CLIENT_ID', 'CLIENT_SECRET')
 alerts.run('CONDUIT_ID', log_level=logging.INFO)
 ```
 
-## OAuth
+## Auth
 
-OAuth is how users give permission to your application. Twitch uses OAuth 2.0 to allow your app to act on behalf of a user.
+Authentication is how users give permission to your application. Twitch uses OAuth 2.0 to allow your app to act on behalf of a user.
 
 **App Access Token** represents your application, not a user. It's used for app-level tasks like searching channels. No user login is needed.
 
@@ -91,23 +91,24 @@ OAuth is how users give permission to your application. Twitch uses OAuth 2.0 to
 This is recommended for bots and CLI tools. The user authorizes in their browser, while your app waits.
 
 ```python
-from twitch.oauth import DeviceCodeFlow, Scopes
+from twitch import App
+from twitch.auth import Scope
 
-async with DeviceCodeFlow('CLIENT_ID', 'CLIENT_SECRET') as flow:
-    device_code = await flow.request_device_code({
-        Scopes.USER_READ_CHAT,
-        Scopes.USER_WRITE_CHAT
-    })
+async with App('CLIENT_ID', 'CLIENT_SECRET') as app:
+    device_code = await app.application.request_device_code([
+        Scope.USER_READ_CHAT,
+        Scope.USER_WRITE_CHAT,
+    ])
 
     print(f"Go to: {device_code.verification_uri}")
     print(f"Enter code: {device_code.user_code}")
 
-    token = await flow.wait_for_device_token(device_code.device_code)
+    token = await app.application.exchange_device_code(device_code.device_code)
 ```
 
-### Authorization Code Flow
+### Authorization Code & Implicit Grant Flows
 
-This is for web apps with a backend server. The user is redirected to Twitch and back with an authorization code.
+For web apps with a backend server, exchange the callback's authorization code with `app.application.exchange_authorization_code` (or `exchange_pkce_authorization_code` for PKCE). For browser-only clients without a client secret, use `ImplicitGrantFlow` from `twitch.auth`.
 
 ## Choosing the Right Tool
 
@@ -121,4 +122,4 @@ This is for web apps with a backend server. The user is redirected to Twitch and
     Use `ClientApp` with a conduit if you need to handle events across multiple channels.
 
 === "I need user login"
-    Use `DeviceCodeFlow` for CLI tools and bots, or `AuthorizationCodeFlow` for web apps.
+    Use `app.application.request_device_code` for CLI tools and bots, `app.application.exchange_authorization_code` for web backends, or `ImplicitGrantFlow` for browser-only apps.

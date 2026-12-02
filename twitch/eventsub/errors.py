@@ -1,7 +1,7 @@
 """
 The MIT License (MIT)
 
-Copyright (c) 2026-present mrsnifo
+Copyright (c) 2026-present Snifo
 
 Permission is hereby granted, free of charge, to any person obtaining a
 copy of this software and associated documentation files (the "Software"),
@@ -24,14 +24,14 @@ DEALINGS IN THE SOFTWARE.
 
 from aiohttp import ClientWebSocketResponse
 from ..errors import ClientException
-from typing import Optional
+from ..utils import MISSING
 
 __all__ = ('ConnectionClosed', 'ShardError', 'ShardNotFound')
 
 class ConnectionClosed(ClientException):
     """Exception raised when the WebSocket connection is closed unexpectedly."""
 
-    def __init__(self, socket: ClientWebSocketResponse, *, code: Optional[int] = None) -> None:
+    def __init__(self, socket: ClientWebSocketResponse, *, code: int = MISSING) -> None:
         self.code: int = code or socket.close_code or -1
         self.reason: str = ''
         super().__init__(f'WebSocket closed with {self.code} close code.')

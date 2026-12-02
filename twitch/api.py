@@ -1,7 +1,7 @@
 """
 The MIT License (MIT)
 
-Copyright (c) 2026-present mrsnifo
+Copyright (c) 2026-present Snifo
 
 Permission is hereby granted, free of charge, to any person obtaining a
 copy of this software and associated documentation files (the "Software"),
@@ -24,36 +24,41 @@ DEALINGS IN THE SOFTWARE.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Tuple, Set, override, Optional, Literal, overload, Dict, Any, List
-from .utils import to_rfc3339_string, normalize_timezone
+from typing import TYPE_CHECKING, Literal, overload, Any, Iterable, Dict, List
+
+from . import StreamMarkers
+from .auth.tokens import AppAccessToken, DeviceAuthorization, UserAccessToken, ValidateToken
+from .utils import MISSING, to_rfc3339_string
 from datetime import datetime
 
-
 from .models import (
-    SharedChatSession, SendMessageStatus, UserChatColor, ChatSettings, Chatter, ChatBadgeSet,
-    Cheermote, ChannelEmote, GlobalEmote, EmoteSet,
-    ChannelInfo, UserInfo, ChannelFollower, FollowedChannel, ChannelEditor, ChannelVIP, ChannelTeam, TeamUsers,
-    Video, Clip, ClipDownload, CreatedClip, StreamInfo, StreamMarker, ContentClassificationLabel, ChannelStreamSchedule,
-    AutoModSettings, BannedUser, UnbanRequest, BlockedTerm, Moderator, ShieldModeStatus, WarnReason, Raid,
-    Poll, Prediction, CreatorGoal, HypeTrainStatus,
-    StarCommercial, Subscription, UserSubscription, BitsLeaderboardEntry, CharityCampaign, CharityDonation,
-    AdSchedule, AdSnooze, AutoModStatusMessage, SuspiciousUserStatus,
-    UserExtension, ActiveUserExtension, UserActiveExtensionUpdate, ExtensionTransaction, ExtensionBitsProduct,
-    ExtensionLiveChannel, ExtensionConfiguration,
-    AnalyticsReport,
-    Category, Game, SearchChannel,
-    ConduitShard, ConduitShardUpdate, Conduit, StreamKey,
-    DropsEntitlement, DropsEntitlementUpdate, UserIdentity, UserAuthorization
+    AdSchedule, AdSnooze, AutoModSettings, AutoModStatus, UserBan, BannedUser, BitsLeaderboardEntry, BlockedTerm,
+    ChannelEditor, ChannelFollower, ChannelInformation, ChannelSchedule, ChannelTeam, ChannelVIP, Chatter,
+    CharityCampaign, CharityDonation, ChatBadgeSet, ChatSettings, ChatUserWarning, Cheermote,
+    Clip, ClipDownload, Commercial, ContentClassificationLabel, CreatedClip, CreatorGoal,
+    CustomReward, CustomRewardRedemption,
+    Conduit, ConduitShard, ConduitShardUpdate,
+    DropsEntitlement, DropsEntitlementUpdate,
+    Emote, ExtensionAnalytics, ExtensionBitsProduct, ExtensionConfigurationSegment,
+    ExtensionLiveChannel, ExtensionTransaction,
+    FollowedChannel, Game, GameAnalytics, HypeTrainStatus, Moderator, Poll, Prediction, Raid,
+    SearchCategory, SearchChannel, SentChatMessage, SharedChatSession, ShieldModeStatus,
+    Stream, StreamKey, StreamMarker, SuspiciousChatUser, Team, UnbanRequest,
+    User, UserActiveExtensions, UserAuthorization, UserChatColor, UserExtension, UserInfo, UserSubscription,
+    BroadcasterSubscription, Video,
 )
 
 if TYPE_CHECKING:
-    from .state import ConnectionState, ClientUserConnectionState
+    from .state import ConnectionState
+    from .eventsub.event import EventSubSubscription
+    from .eventsub.state import ClientUserConnectionState
     from .http import PaginatedRequest
+    from .types.event import EventSubSubscriptionsDict
 
 __all__ = ('AppAPI', 'UserAPI')
 
-class BaseAPI:
 
+class BaseAPI:
     __slots__ = ('_state', 'id')
 
     def __init__(self, user_id: str, *, state: ConnectionState) -> None:
@@ -69,7 +74,7 @@ class BaseAPI:
             moderator_id: str,
             broadcaster_id: str,
             status: Literal['ACTIVE_MONITORING', 'RESTRICTED']
-    ) -> SuspiciousUserStatus:
+    ) -> SuspiciousChatUser:
         """
         Adds a suspicious user status to a chatter on the broadcaster's channel.
 
@@ -93,7 +98,7 @@ class BaseAPI:
 
         Returns
         -------
-        SuspiciousUserStatus
+        SuspiciousChatUser
             The suspicious user status that was applied.
 
         Raises
@@ -116,14 +121,14 @@ class BaseAPI:
             target_user_id=target_user_id,
             status=status
         )
-        return SuspiciousUserStatus.from_data(data['data'][0])
+        return SuspiciousChatUser(data['data'][0])
 
     async def remove_suspicious_user_status(
             self,
             target_user_id: str,
             moderator_id: str,
             broadcaster_id: str
-    ) -> SuspiciousUserStatus:
+    ) -> SuspiciousChatUser:
         """
         Removes a suspicious user status from a chatter on the broadcaster's channel.
 
@@ -145,7 +150,7 @@ class BaseAPI:
 
         Returns
         -------
-        SuspiciousUserStatus
+        SuspiciousChatUser
             The suspicious user status that was removed.
 
         Raises
@@ -166,11 +171,11 @@ class BaseAPI:
             moderator_id=self.id,
             target_user_id=target_user_id
         )
-        return SuspiciousUserStatus.from_data(data['data'][0])
+        return SuspiciousChatUser(data['data'][0])
 
-    async def get_cheermotes(self, user_id: Optional[str] = None) -> Tuple[Cheermote, ...]:
+    async def get_cheermotes(self, user_id: str = MISSING) -> List[Cheermote]:
         """
-        Gets a Tuple of Cheermotes that users can use to cheer Bits in any Bits-enabled channel's chat room.
+        Gets a list of Cheermotes that users can use to cheer Bits in any Bits-enabled channel's chat room.
 
         Token and Authorization Requirements::
 
@@ -181,14 +186,14 @@ class BaseAPI:
 
         Parameters
         ----------
-        user_id: Optional[str]
+        user_id: str, Optional
             The ID of the broadcaster whose custom Cheermotes should be retrieved.
-            If None, the response will include only global Cheermotes.
+            If MISSING, the response will include only global Cheermotes.
 
         Returns
         -------
-        Tuple[Cheermote, ...]
-            A tuple of Cheermote objects representing the available Cheermotes
+        List[Cheermote]
+            A list of Cheermote objects representing the available Cheermotes
 
         Raises
         ------
@@ -200,7 +205,7 @@ class BaseAPI:
             If the token is invalid or expired.
         """
         data = await self._state.http.get_cheermotes(self.id, broadcaster_id=user_id)
-        return tuple(Cheermote.from_data(cheermote) for cheermote in data['data'])
+        return list(Cheermote(cheermote) for cheermote in data['data'])
 
     async def create_clip_from_vod(
             self,
@@ -208,8 +213,8 @@ class BaseAPI:
             vod_id: str,
             vod_offset: int,
             title: str,
-            editor_id: Optional[str] = None,
-            duration: Optional[float] = None
+            editor_id: str = MISSING,
+            duration: float = MISSING
     ) -> CreatedClip:
         """
         Creates a clip from a broadcaster's VOD on behalf of the broadcaster or an editor of the channel.
@@ -240,11 +245,11 @@ class BaseAPI:
             Offset in the VOD to create the clip. See notes above.
         title: str
             The title of the clip.
-        editor_id: Optional[str]
+        editor_id: str, Optional
             The user ID of the editor for the channel you want to create a clip for.
             If using the broadcaster's auth token, this is the same as broadcaster_id.
-            This must match the user_id in the user access token. If None, uses broadcaster_id.
-        duration: Optional[float]
+            This must match the user_id in the user access token. If MISSING, uses broadcaster_id.
+        duration: float, Optional
             The length of the clip, in seconds. Precision is 0.1. Defaults to 30.
             Min: 5 seconds, Max: 60 seconds.
 
@@ -275,7 +280,7 @@ class BaseAPI:
             If the broadcaster in the broadcaster_id query parameter must be broadcasting live,
             the VOD is not found, or the broadcaster_id or the editor_id does not exist.
         """
-        if editor_id is None:
+        if editor_id is MISSING:
             editor_id = broadcaster_id
 
         data = await self._state.http.create_clip_from_vod(
@@ -287,11 +292,11 @@ class BaseAPI:
             title=title,
             duration=duration
         )
-        return CreatedClip.from_data(data['data'][0])
+        return CreatedClip(data['data'][0])
 
-    async def get_channel_emotes(self, user_id: str) -> Tuple[ChannelEmote, ...]:
+    async def get_channel_emotes(self, user_id: str) -> List[Emote]:
         """
-        Gets a tuple of channel-specific emotes for the specified broadcaster.
+        Gets a list of channel-specific emotes for the specified broadcaster.
 
         Token and Authorization Requirements::
 
@@ -307,8 +312,8 @@ class BaseAPI:
 
         Returns
         -------
-        Tuple[ChannelEmote, ...]
-            A tuple of ChannelEmote objects representing the channel's custom emotes
+        List[Emote]
+            A list of Emote objects representing the channel's custom emotes
 
         Raises
         ------
@@ -320,11 +325,11 @@ class BaseAPI:
             If the token is invalid or expired.
         """
         data = await self._state.http.get_channel_emotes(self.id, broadcaster_id=user_id)
-        return tuple(ChannelEmote.from_data(emote, data['template']) for emote in data['data'])
+        return list(Emote(emote) for emote in data['data'])
 
-    async def get_global_emotes(self) -> Tuple[GlobalEmote, ...]:
+    async def get_global_emotes(self) -> List[Emote]:
         """
-        Gets a tuple of global emotes available across all Twitch channels.
+        Gets a list of global emotes available across all Twitch channels.
 
         Token and Authorization Requirements::
 
@@ -335,8 +340,8 @@ class BaseAPI:
 
         Returns
         -------
-        Tuple[GlobalEmote, ...]
-            A tuple of GlobalEmote objects representing Twitch's global emotes
+        List[Emote]
+            A list of Emote objects representing Twitch's global emotes
 
         Raises
         ------
@@ -346,9 +351,9 @@ class BaseAPI:
             If the token is invalid or expired.
         """
         data = await self._state.http.get_global_emotes(self.id)
-        return tuple(GlobalEmote.from_data(emote, data['template']) for emote in data['data'])
+        return list(Emote(emote) for emote in data['data'])
 
-    async def get_emote_sets(self, emote_set_ids: Set[str]) -> Tuple[EmoteSet, ...]:
+    async def get_emote_sets(self, emote_set_ids: List[str]) -> List[Emote]:
         """
         Gets emote sets by their IDs.
 
@@ -361,14 +366,14 @@ class BaseAPI:
 
         Parameters
         ----------
-        emote_set_ids: Set[str]
-            A set of emote set IDs to retrieve. Must contain at least one ID.
+        emote_set_ids: List[str]
+            A list of emote set IDs to retrieve. Must contain at least one ID.
             Maximum of 25 IDs allowed.
 
         Returns
         -------
-        Tuple[EmoteSet, ...]
-            A tuple of EmoteSet objects representing the requested emote sets
+        List[Emote]
+            A list of Emote objects representing the requested emote sets
 
         Raises
         ------
@@ -385,11 +390,11 @@ class BaseAPI:
             raise ValueError(f"emote_set_ids length must be between 1 and 25")
 
         data = await self._state.http.get_emote_sets(self.id, emote_set_ids=emote_set_ids)
-        return tuple(EmoteSet.from_data(emote, data['template']) for emote in data['data'])
+        return list(Emote(emote) for emote in data['data'])
 
-    async def get_channel_chat_badges(self, user_id: str) -> Tuple[ChatBadgeSet, ...]:
+    async def get_channel_chat_badges(self, user_id: str) -> List[ChatBadgeSet]:
         """
-        Gets a tuple of chat badge sets for the specified broadcaster's channel.
+        Gets a list of chat badge sets for the specified broadcaster's channel.
 
         Token and Authorization Requirements::
 
@@ -405,8 +410,8 @@ class BaseAPI:
 
         Returns
         -------
-        Tuple[ChatBadgeSet, ...]
-            A tuple of ChatBadgeSet objects representing the channel's custom chat badges
+        List[ChatBadgeSet]
+            A list of ChatBadgeSet objects representing the channel's custom chat badges
 
         Raises
         ------
@@ -418,11 +423,11 @@ class BaseAPI:
             If the token is invalid or expired.
         """
         data = await self._state.http.get_channel_chat_badges(self.id, broadcaster_id=user_id)
-        return tuple(ChatBadgeSet.from_data(badge) for badge in data['data'])
+        return list(ChatBadgeSet(badge) for badge in data['data'])
 
-    async def get_global_chat_badges(self) -> Tuple[ChatBadgeSet, ...]:
+    async def get_global_chat_badges(self) -> List[ChatBadgeSet]:
         """
-        Gets a tuple of global chat badge sets available across all Twitch channels.
+        Gets a list of global chat badge sets available across all Twitch channels.
 
         Token and Authorization Requirements::
 
@@ -433,8 +438,8 @@ class BaseAPI:
 
         Returns
         -------
-        Tuple[ChatBadgeSet, ...]
-            A tuple of ChatBadgeSet objects representing Twitch's global chat badges
+        List[ChatBadgeSet]
+            A list of ChatBadgeSet objects representing Twitch's global chat badges
 
         Raises
         ------
@@ -444,7 +449,7 @@ class BaseAPI:
             If the token is invalid or expired.
         """
         data = await self._state.http.get_global_chat_badges(self.id)
-        return tuple(ChatBadgeSet.from_data(badge) for badge in data['data'])
+        return list(ChatBadgeSet(badge) for badge in data['data'])
 
     async def get_chat_settings(self, user_id: str) -> ChatSettings:
         """
@@ -477,9 +482,9 @@ class BaseAPI:
             If the token is invalid or expired.
         """
         data = await self._state.http.get_chat_settings(self.id, broadcaster_id=user_id)
-        return ChatSettings.from_data(data['data'][0])
+        return ChatSettings(data['data'][0])
 
-    async def get_shared_chat_session(self, user_id: str) -> Optional[SharedChatSession]:
+    async def get_shared_chat_session(self, user_id: str) -> SharedChatSession | None:
         """
         Retrieves the active shared chat session for a channel.
 
@@ -497,7 +502,7 @@ class BaseAPI:
 
         Returns
         -------
-        Optional[SharedChatSession]
+        SharedChatSession | None
             A SharedChatSession object representing the active shared chat session,
             or None if no session exists.
 
@@ -515,9 +520,9 @@ class BaseAPI:
         Channels can be streaming together but shared chat can be enabled or disabled.
         """
         data = await self._state.http.get_shared_chat_session(self.id, broadcaster_id=user_id)
-        return SharedChatSession.from_data(data['data'][0]) if data['data'] else None
+        return SharedChatSession(data['data'][0]) if data['data'] else None
 
-    async def get_user_chat_color(self, user_ids: Set[str]) -> Tuple[UserChatColor, ...]:
+    async def get_user_chat_color(self, user_ids: List[str]) -> List[UserChatColor]:
         """
         Gets the color used for the user's name in chat.
 
@@ -530,14 +535,14 @@ class BaseAPI:
 
         Parameters
         ----------
-        user_ids: Set[str]
+        user_ids: List[str]
             The IDs of the users whose username colors you want to get.
             Maximum of 100 user IDs. IDs that weren't found are ignored.
 
         Returns
         -------
-        Tuple[UserChatColor, ...]
-            A tuple of UserChatColor objects containing user information and their chat colors.
+        List[UserChatColor]
+            A list of UserChatColor objects containing user information and their chat colors.
 
         Raises
         ------
@@ -554,9 +559,9 @@ class BaseAPI:
             raise ValueError(f"user_ids length must be between 1 and 100")
 
         data = await self._state.http.get_user_chat_color(self.id, user_ids=user_ids)
-        return tuple(UserChatColor.from_data(user_color) for user_color in data['data'] or [])
+        return list(UserChatColor(user_color) for user_color in data['data'] or [])
 
-    async def get_channel_information(self, user_ids: Set[str]) -> Tuple[ChannelInfo, ...]:
+    async def get_channel_information(self, user_ids: List[str]) -> List[ChannelInformation]:
         """
         Gets information about one or more channels.
 
@@ -569,15 +574,15 @@ class BaseAPI:
 
         Parameters
         ----------
-        user_ids: Set[str]
+        user_ids: List[str]
             The IDs of the broadcasters whose channels you want to get.
             Maximum of 100 broadcaster IDs. Duplicate IDs and IDs that weren't found are ignored.
 
         Returns
         -------
-        Tuple[ChannelInfo, ...]
-            A tuple of ChannelInfo objects containing information about the specified channels.
-            The tuple is empty if the specified channels weren't found.
+        List[ChannelInformation]
+            A list of ChannelInformation objects containing information about the specified channels.
+            The list is empty if the specified channels weren't found.
 
         Raises
         ------
@@ -595,9 +600,9 @@ class BaseAPI:
             raise ValueError(f"broadcaster_ids length must be between 1 and 100")
 
         data = await self._state.http.get_channel_information(self.id, broadcaster_ids=user_ids)
-        return tuple(ChannelInfo.from_data(channel_info) for channel_info in data['data'] or [])
+        return list(ChannelInformation(channel_info) for channel_info in data['data'] or [])
 
-    async def get_channel_teams(self, user_id: str) -> Optional[Tuple[ChannelTeam, ...]]:
+    async def get_channel_teams(self, user_id: str) -> List[ChannelTeam] | None:
         """
         Gets the list of Twitch teams that the broadcaster is a member of.
 
@@ -615,8 +620,8 @@ class BaseAPI:
 
         Returns
         -------
-        Tuple[ChannelTeam, ...]
-            A tuple of ChannelTeam objects containing the teams that the broadcaster
+        List[ChannelTeam]
+            A list of ChannelTeam objects containing the teams that the broadcaster
             is a member of.
 
         Raises
@@ -632,9 +637,9 @@ class BaseAPI:
             If the broadcaster was not found.
         """
         data = await self._state.http.get_channel_teams(self.id, broadcaster_id=user_id)
-        return tuple(ChannelTeam.from_data(team) for team in data['data']) if data['data'] else None
+        return list(ChannelTeam(team) for team in data['data']) if data['data'] else None
 
-    async def get_team_by_id(self, team_id: str) -> Optional[TeamUsers]:
+    async def get_team_by_id(self, team_id: str) -> Team | None:
         """
         Gets information about the specified Twitch team by ID.
 
@@ -652,8 +657,8 @@ class BaseAPI:
 
         Returns
         -------
-        Optional[TeamUsers]
-            A TeamUsers object containing the team information and list of team members.
+        Team | None
+            A Team object containing the team information and list of team members.
 
         Raises
         ------
@@ -665,10 +670,10 @@ class BaseAPI:
         NotFound
             If the specified team was not found.
         """
-        data = await self._state.http.get_teams(self.id, team_id=team_id, team_name=None)
-        return TeamUsers.from_data(data['data'][0]) if data['data'] else None
+        data = await self._state.http.get_teams(self.id, team_id=team_id, team_name=MISSING)
+        return Team(data['data'][0]) if data['data'] else None
 
-    async def get_team_by_name(self, team_name: str) -> Optional[TeamUsers]:
+    async def get_team_by_name(self, team_name: str) -> Team | None:
         """
         Gets information about the specified Twitch team by name.
 
@@ -686,8 +691,8 @@ class BaseAPI:
 
         Returns
         -------
-        Optional[TeamUsers]
-            A TeamUsers object containing the team information and list of team members.
+        Team | None
+            A Team object containing the team information and list of team members.
 
         Raises
         ------
@@ -699,27 +704,27 @@ class BaseAPI:
         NotFound
             If the specified team was not found.
         """
-        data = await self._state.http.get_teams(self.id, team_id=None, team_name=team_name)
-        return TeamUsers.from_data(data['data'][0]) if data['data'] else None
+        data = await self._state.http.get_teams(self.id, team_id=MISSING, team_name=team_name)
+        return Team(data['data'][0]) if data['data'] else None
 
     @overload
-    async def get_users(self, *, user_ids: Set[str]) -> Tuple[UserInfo, ...]:
+    async def get_users(self, *, user_ids: List[str]) -> List[UserInfo]:
         ...
 
     @overload
-    async def get_users(self, *, user_logins: Set[str]) -> Tuple[UserInfo, ...]:
+    async def get_users(self, *, user_logins: List[str]) -> List[UserInfo]:
         ...
 
     @overload
-    async def get_users(self, *, user_ids: Set[str], user_logins: Set[str]) -> Tuple[UserInfo, ...]:
+    async def get_users(self, *, user_ids: List[str], user_logins: List[str]) -> List[UserInfo]:
         ...
 
     async def get_users(
             self,
             *,
-            user_ids: Set[str] = frozenset(),
-            user_logins: Set[str] = frozenset()
-    ) -> Tuple[UserInfo, ...]:
+            user_ids: List[str] = MISSING,
+            user_logins: List[str] = MISSING
+    ) -> List[UserInfo]:
         """
         Gets information about one or more users.
 
@@ -732,17 +737,17 @@ class BaseAPI:
 
         Parameters
         ----------
-        user_ids: Set[str]
+        user_ids: List[str], Optional
             The IDs of the users to get. Maximum of 100 user IDs total when combined
             with login_names.
-        user_logins: Set[str]
+        user_logins: List[str], Optional
             The login names of the users to get. Maximum of 100 login names total
             when combined with user_ids.
 
         Returns
         -------
-        Tuple[UserInfo, ...]
-            A tuple of User objects containing user information.
+        List[UserInfo]
+            A list of User objects containing user information.
 
         Raises
         ------
@@ -755,14 +760,16 @@ class BaseAPI:
         Unauthorized
             If the token is invalid or expired.
         """
+        user_ids = user_ids or []
+        user_logins = user_logins or []
         total_count = len(user_ids) + len(user_logins)
         if not (1 <= total_count <= 100):
             raise ValueError(f"Total number of user_ids and user_logins must be between 1 and 100, got {total_count}")
 
         data = await self._state.http.get_users(self.id, user_ids=user_ids, user_logins=user_logins)
-        return tuple(UserInfo.from_data(user) for user in data['data'] or [])
+        return list(UserInfo(user) for user in data['data'] or [])
 
-    def get_top_games(self, limit: Optional[int] = 100) -> PaginatedRequest[..., Game]:
+    def get_top_games(self, limit: int | None = 100) -> PaginatedRequest[Any, Game]:
         """
         Gets information about all top games/categories on Twitch, sorted by viewer count.
 
@@ -775,12 +782,12 @@ class BaseAPI:
 
         Parameters
         ----------
-        limit: Optional[int]
+        limit: int | None
             The maximum total number of games to fetch.
 
         Returns
         -------
-        PaginatedRequest[..., Game]
+        PaginatedRequest[Any, Game]
             A paginated collection of Game objects containing game information,
             sorted by viewer count with the most popular games first.
 
@@ -795,44 +802,43 @@ class BaseAPI:
             or the ID in the Client-Id header does not match the client ID in the access token.
         """
         paginated_request = self._state.http.get_top_games(self.id, fetch_limit=limit)
-        paginated_request._data_transform = lambda data: tuple(Game.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(Game(item) for item in data['data']))
 
     @overload
-    async def get_games(self, *, game_ids: Set[str]) -> Tuple[Game, ...]:
+    async def get_games(self, *, game_ids: List[str]) -> List[Game]:
         ...
 
     @overload
-    async def get_games(self, *, game_names: Set[str]) -> Tuple[Game, ...]:
+    async def get_games(self, *, game_names: List[str]) -> List[Game]:
         ...
 
     @overload
-    async def get_games(self, *, igdb_ids: Set[str]) -> Tuple[Game, ...]:
+    async def get_games(self, *, igdb_ids: List[str]) -> List[Game]:
         ...
 
     @overload
-    async def get_games(self, *, game_ids: Set[str], game_names: Set[str]) -> Tuple[Game, ...]:
+    async def get_games(self, *, game_ids: List[str], game_names: List[str]) -> List[Game]:
         ...
 
     @overload
-    async def get_games(self, *, game_ids: Set[str], igdb_ids: Set[str]) -> Tuple[Game, ...]:
+    async def get_games(self, *, game_ids: List[str], igdb_ids: List[str]) -> List[Game]:
         ...
 
     @overload
-    async def get_games(self, *, game_names: Set[str], igdb_ids: Set[str]) -> Tuple[Game, ...]:
+    async def get_games(self, *, game_names: List[str], igdb_ids: List[str]) -> List[Game]:
         ...
 
     @overload
-    async def get_games(self, *, game_ids: Set[str], game_names: Set[str], igdb_ids: Set[str]) -> Tuple[Game, ...]:
+    async def get_games(self, *, game_ids: List[str], game_names: List[str], igdb_ids: List[str]) -> List[Game]:
         ...
 
     async def get_games(
             self,
             *,
-            game_ids: Set[str] = frozenset(),
-            game_names: Set[str] = frozenset(),
-            igdb_ids: Set[str] = frozenset()
-    ) -> Tuple[Game, ...]:
+            game_ids: List[str] = MISSING,
+            game_names: List[str] = MISSING,
+            igdb_ids: List[str] = MISSING
+    ) -> List[Game]:
         """
         Gets information about specified categories or games.
 
@@ -845,24 +851,24 @@ class BaseAPI:
 
         Parameters
         ----------
-        game_ids: Set[str]
+        game_ids: List[str], Optional
             The IDs of the categories or games to get. You may specify a maximum
             of 100 IDs. The endpoint ignores duplicate and invalid IDs or IDs
             that weren't found.
-        game_names: Set[str]
+        game_names: List[str], Optional
             The names of the categories or games to get. The name must exactly
             match the category's or game's title. You may specify a maximum of
             100 names. The endpoint ignores duplicate names and names that
             weren't found.
-        igdb_ids: Set[str]
+        igdb_ids: List[str], Optional
             The IGDB IDs of the games to get. You may specify a maximum of 100
             IDs. The endpoint ignores duplicate and invalid IDs or IDs that
             weren't found.
 
         Returns
         -------
-        Tuple[Game, ...]
-            A tuple of Game objects containing information about the specified
+        List[Game]
+            A list of Game objects containing information about the specified
             categories and games.
 
         Raises
@@ -878,6 +884,9 @@ class BaseAPI:
             If the Authorization header is missing, the access token is invalid,
             or the Client-Id header doesn't match the client ID in the token.
         """
+        game_ids = game_ids or []
+        game_names = game_names or []
+        igdb_ids = igdb_ids or []
         if not (1 <= (len(game_ids) + len(game_names) + len(igdb_ids)) <= 100):
             raise ValueError("Total number of game_ids, game_names, and igdb_ids must be between 1 and 100")
 
@@ -887,9 +896,9 @@ class BaseAPI:
             game_ids=game_ids,
             igdb_ids=igdb_ids
         )
-        return tuple(Game.from_data(game) for game in data['data'] or [])
+        return list(Game(game) for game in data['data'] or [])
 
-    def search_categories(self, query: str, limit: Optional[int] = 100) -> PaginatedRequest[..., Category]:
+    def search_categories(self, query: str, limit: int | None = 100) -> PaginatedRequest[Any, SearchCategory]:
         """
         Gets the games or categories that match the specified query.
 
@@ -904,13 +913,13 @@ class BaseAPI:
         ----------
         query: str
             The query to search for categories.
-        limit: Optional[int]
+        limit: int | None
             The maximum total number of categories to fetch.
 
         Returns
         -------
-        PaginatedRequest[..., Category]
-            A paginated collection of Category objects that match the query.
+        PaginatedRequest[Any, SearchCategory]
+            A paginated collection of SearchCategory objects that match the query.
 
         Raises
         ------
@@ -928,15 +937,14 @@ class BaseAPI:
             raise ValueError("query cannot be empty")
 
         paginated_request = self._state.http.search_categories(self.id, query=query, fetch_limit=limit)
-        paginated_request._data_transform = lambda data: tuple(Category.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(SearchCategory(item) for item in data['data']))
 
     def search_channels(
             self,
             query: str,
             live_only: bool = False,
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., SearchChannel]:
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, SearchChannel]:
         """
         Gets the channels that match the specified query and have streamed content within the past 6 months.
 
@@ -954,12 +962,12 @@ class BaseAPI:
         live_only: bool
             A Boolean value that determines whether the response includes only channels
             that are currently streaming live.
-        limit: Optional[int]
+        limit: int | None
             The maximum total number of channels to fetch.
 
         Returns
         -------
-        PaginatedRequest[..., SearchChannel]
+        PaginatedRequest[Any, SearchChannel]
             A paginated collection of SearchChannel objects that match the query.
 
         Raises
@@ -977,15 +985,15 @@ class BaseAPI:
         if not query:
             raise ValueError("query cannot be empty")
 
-        paginated_request = self._state.http.search_channels(self.id, query=query, live_only=live_only, fetch_limit=limit)
-        paginated_request._data_transform = lambda data: tuple(SearchChannel.from_data(item) for item in data['data'])
-        return paginated_request
+        paginated_request = self._state.http.search_channels(self.id, query=query, live_only=live_only,
+                                                             fetch_limit=limit)
+        return paginated_request.transform(lambda data: list(SearchChannel(item) for item in data['data']))
 
     def get_clips_by_id(
             self,
-            clip_ids: Set[str],
-            is_featured: Optional[bool] = None
-    ) -> PaginatedRequest[..., Clip]:
+            clip_ids: List[str],
+            is_featured: bool = MISSING
+    ) -> PaginatedRequest[Any, Clip]:
         """
         Gets video clips by their IDs.
 
@@ -998,15 +1006,15 @@ class BaseAPI:
 
         Parameters
         ----------
-        clip_ids: Set[str]
+        clip_ids: List[str]
             IDs that identify the clips to get. You may specify a maximum of 100 IDs.
             The API ignores duplicate IDs and IDs that aren't found.
-        is_featured: Optional[bool]
+        is_featured: bool, Optional
             A Boolean value that determines whether the response includes featured clips.
 
         Returns
         -------
-        PaginatedRequest[..., Clip]
+        PaginatedRequest[Any, Clip]
             A paginated collection of Clip objects in the same order as the input IDs.
 
         Raises
@@ -1029,22 +1037,21 @@ class BaseAPI:
             clip_ids=clip_ids,
             is_featured=is_featured,
             fetch_limit=len(clip_ids),
-            started_at=None,
-            broadcaster_id=None,
-            game_id=None,
-            ended_at=None
+            started_at=MISSING,
+            broadcaster_id=MISSING,
+            game_id=MISSING,
+            ended_at=MISSING
         )
-        paginated_request._data_transform = lambda data: tuple(Clip.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(Clip(item) for item in data['data']))
 
     def get_clips_by_user_id(
             self,
             user_id: str,
-            started_at: Optional[datetime] = None,
-            ended_at: Optional[datetime] = None,
-            is_featured: Optional[bool] = None,
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., Clip]:
+            started_at: datetime = MISSING,
+            ended_at: datetime = MISSING,
+            is_featured: bool = MISSING,
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, Clip]:
         """
         Gets video clips that were captured from a broadcaster's streams.
 
@@ -1059,22 +1066,22 @@ class BaseAPI:
         ----------
         user_id: str
             An ID that identifies the broadcaster whose video clips you want to get.
-        started_at: Optional[datetime]
+        started_at: datetime, Optional
             The start date used to filter clips. The API returns only clips within
             the start and end date window. Naive datetime objects are treated as UTC.
-        ended_at: Optional[datetime]
+        ended_at: datetime, Optional
             The end date used to filter clips. If not specified, the time window
             is the start date plus one week. Naive datetime objects are treated as UTC.
-        is_featured: Optional[bool]
+        is_featured: bool, Optional
             A Boolean value that determines whether the response includes featured clips.
             If True, returns only clips that are featured. If False, returns only clips
             that aren't featured. All clips are returned if this parameter is not present.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of clips to fetch.
 
         Returns
         -------
-        PaginatedRequest[..., Clip]
+        PaginatedRequest[Any, Clip]
             A paginated collection of Clip objects in descending order by view count.
 
         Raises
@@ -1087,8 +1094,8 @@ class BaseAPI:
             If the Authorization header is missing, the access token is invalid,
             or the Client-Id header doesn't match the client ID in the token.
         """
-        started_at_str = to_rfc3339_string(normalize_timezone(started_at)) if started_at else None
-        ended_at_str = to_rfc3339_string(normalize_timezone(ended_at)) if ended_at else None
+        started_at_str = to_rfc3339_string(started_at) if started_at else MISSING
+        ended_at_str = to_rfc3339_string(ended_at) if ended_at else MISSING
 
         paginated_request = self._state.http.get_clips(
             self.id,
@@ -1097,20 +1104,19 @@ class BaseAPI:
             ended_at=ended_at_str,
             is_featured=is_featured,
             fetch_limit=limit,
-            game_id=None,
-            clip_ids=set()
+            game_id=MISSING,
+            clip_ids=[]
         )
-        paginated_request._data_transform = lambda data: tuple(Clip.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(Clip(item) for item in data['data']))
 
     def get_clips_by_category_id(
             self,
             category_id: str,
-            started_at: Optional[datetime] = None,
-            ended_at: Optional[datetime] = None,
-            is_featured: Optional[bool] = None,
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., Clip]:
+            started_at: datetime = MISSING,
+            ended_at: datetime = MISSING,
+            is_featured: bool = MISSING,
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, Clip]:
         """
         Gets video clips that were captured from streams playing a specific game.
 
@@ -1125,22 +1131,22 @@ class BaseAPI:
         ----------
         category_id: str
             An ID that identifies the game/category whose clips you want to get.
-        started_at: Optional[datetime]
+        started_at: datetime, Optional
             The start date used to filter clips. The API returns only clips within
             the start and end date window. Naive datetime objects are treated as UTC.
-        ended_at: Optional[datetime]
+        ended_at: datetime, Optional
             The end date used to filter clips. If not specified, the time window
             is the start date plus one week. Naive datetime objects are treated as UTC.
-        is_featured: Optional[bool]
+        is_featured: bool, Optional
             A Boolean value that determines whether the response includes featured clips.
             If True, returns only clips that are featured. If False, returns only clips
             that aren't featured. All clips are returned if this parameter is not present.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of clips to fetch.
 
         Returns
         -------
-        PaginatedRequest[..., Clip]
+        PaginatedRequest[Any, Clip]
             A paginated collection of Clip objects in descending order by view count.
 
         Raises
@@ -1155,8 +1161,8 @@ class BaseAPI:
         NotFound
             If the category_id was not found.
         """
-        started_at_str = to_rfc3339_string(normalize_timezone(started_at)) if started_at else None
-        ended_at_str = to_rfc3339_string(normalize_timezone(ended_at)) if ended_at else None
+        started_at_str = to_rfc3339_string(started_at) if started_at else MISSING
+        ended_at_str = to_rfc3339_string(ended_at) if ended_at else MISSING
 
         paginated_request = self._state.http.get_clips(
             self.id,
@@ -1165,18 +1171,17 @@ class BaseAPI:
             ended_at=ended_at_str,
             is_featured=is_featured,
             fetch_limit=limit,
-            clip_ids=set(),
-            broadcaster_id=None
+            clip_ids=[],
+            broadcaster_id=MISSING
         )
-        paginated_request._data_transform = lambda data: tuple(Clip.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(Clip(item) for item in data['data']))
 
     async def get_clips_downloads(
             self,
             broadcaster_id: str,
-            clip_ids: Set[str],
-            editor_id: Optional[str] = None
-    ) -> Tuple[ClipDownload, ...]:
+            clip_ids: List[str],
+            editor_id: str = MISSING
+    ) -> List[ClipDownload]:
         """
         Gets URLs to download the video file(s) for the specified clips.
 
@@ -1191,16 +1196,16 @@ class BaseAPI:
         ----------
         broadcaster_id: str
             The ID of the broadcaster you want to download clips for.
-        clip_ids: Set[str]
+        clip_ids: List[str]
             IDs that identify the clips to download. Maximum of 10 IDs.
-        editor_id: Optional[str]
+        editor_id: str, Optional
             The User ID of the editor for the channel. If using the broadcaster's auth token,
-            this is the same as broadcaster_id. If None, uses broadcaster_id.
+            this is the same as broadcaster_id. If MISSING, uses broadcaster_id.
 
         Returns
         -------
-        Tuple[ClipDownload, ...]
-            A tuple of ClipDownload objects containing download URLs for each clip.
+        List[ClipDownload]
+            A list of ClipDownload objects containing download URLs for each clip.
 
         Raises
         ------
@@ -1224,9 +1229,9 @@ class BaseAPI:
             broadcaster_id=broadcaster_id,
             clip_ids=clip_ids
         )
-        return tuple(ClipDownload.from_data(item) for item in data['data'])
+        return list(ClipDownload(item) for item in data['data'])
 
-    def get_videos_by_id(self, video_ids: Set[str]) -> PaginatedRequest[..., Video]:
+    def get_videos_by_id(self, video_ids: List[str]) -> PaginatedRequest[Any, Video]:
         """
         Gets information about one or more published videos by their IDs.
 
@@ -1239,12 +1244,12 @@ class BaseAPI:
 
         Parameters
         ----------
-        video_ids: Set[str]
+        video_ids: List[str]
             IDs that identify the videos to get. You may specify a maximum of 100 IDs.
 
         Returns
         -------
-        PaginatedRequest[..., Video]
+        PaginatedRequest[Any, Video]
             A paginated collection of Video objects.
 
         Raises
@@ -1266,25 +1271,24 @@ class BaseAPI:
             self.id,
             video_ids=video_ids,
             fetch_limit=len(video_ids),
-            game_id=None,
-            video_type=None,
-            sort=None,
-            period=None,
-            video_user_id=None,
-            language=None
+            game_id=MISSING,
+            video_type=MISSING,
+            sort=MISSING,
+            period=MISSING,
+            video_user_id=MISSING,
+            language=MISSING
         )
-        paginated_request._data_transform = lambda data: tuple(Video.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(Video(item) for item in data['data']))
 
     def get_videos_by_user_id(
             self,
             user_id: str,
-            language: Optional[str] = None,
+            language: str = MISSING,
             period: Literal['all', 'day', 'month', 'week'] = 'all',
             sort: Literal['time', 'trending', 'views'] = 'time',
             video_type: Literal['all', 'archive', 'highlight', 'upload'] = 'all',
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., Video]:
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, Video]:
         """
         Gets published videos from a specific user.
 
@@ -1299,7 +1303,7 @@ class BaseAPI:
         ----------
         user_id: str
             The ID of the user whose list of videos you want to get.
-        language: Optional[str]
+        language: str, Optional
             A filter used to filter the list of videos by the language that the video
             owner broadcasts in. Use ISO 639-1 two-letter code (e.g., 'en' for English).
             Use 'other' if the language is not supported.
@@ -1309,12 +1313,12 @@ class BaseAPI:
             The order to sort the returned videos.
         video_type: Literal['all', 'archive', 'highlight', 'upload']
             A filter used to filter videos by type.
-        limit: Optional[int]
-           The maximum number of videos to fetch.
+        limit: int | None
+            The maximum number of videos to fetch.
 
         Returns
         -------
-        PaginatedRequest[..., Video]
+        PaginatedRequest[Any, Video]
             A paginated collection of Video objects.
 
         Raises
@@ -1335,21 +1339,20 @@ class BaseAPI:
             sort=sort,
             video_type=video_type,
             fetch_limit=limit,
-            game_id=None,
-            video_ids=set()
+            game_id=MISSING,
+            video_ids=[]
         )
-        paginated_request._data_transform = lambda data: tuple(Video.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(Video(item) for item in data['data']))
 
     def get_videos_by_category_id(
             self,
             category_id: str,
-            language: Optional[str] = None,
+            language: str = MISSING,
             period: Literal['all', 'day', 'month', 'week'] = 'all',
             sort: Literal['time', 'trending', 'views'] = 'time',
             video_type: Literal['all', 'archive', 'highlight', 'upload'] = 'all',
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., Video]:
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, Video]:
         """
         Gets published videos from a specific game/category.
 
@@ -1365,7 +1368,7 @@ class BaseAPI:
         category_id: str
             A category or game ID. The response contains a maximum of 500 videos
             that show this content.
-        language: Optional[str]
+        language: str, Optional
             A filter used to filter the list of videos by the language that the video
             owner broadcasts in. Use ISO 639-1 two-letter code (e.g., 'en' for English).
             Use 'other' if the language is not supported.
@@ -1375,12 +1378,12 @@ class BaseAPI:
             The order to sort the returned videos.
         video_type: Literal['all', 'archive', 'highlight', 'upload']
             A filter used to filter videos by type.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of videos to fetch. Max 500
 
         Returns
         -------
-        PaginatedRequest[..., Video]
+        PaginatedRequest[Any, Video]
             A paginated collection of Video objects.
 
         Raises
@@ -1403,96 +1406,95 @@ class BaseAPI:
             sort=sort,
             video_type=video_type,
             fetch_limit=min(limit or 500, 500) if limit else 500,
-            video_ids=set(),
-            video_user_id=None
+            video_ids=[],
+            video_user_id=MISSING
         )
-        paginated_request._data_transform = lambda data: tuple(Video.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(Video(item) for item in data['data']))
 
     @overload
     def get_streams(
             self,
             *,
-            user_ids: Set[str],
+            user_ids: List[str],
             stream_type: Literal['all', 'live'] = 'all',
-            languages: Set[str] = frozenset()
-    ) -> PaginatedRequest[..., StreamInfo]:
+            languages: List[str] = MISSING
+    ) -> PaginatedRequest[Any, Stream]:
         ...
 
     @overload
     def get_streams(
             self,
             *,
-            user_logins: Set[str],
+            user_logins: List[str],
             stream_type: Literal['all', 'live'] = 'all',
-            languages: Set[str] = frozenset()
-    ) -> PaginatedRequest[..., StreamInfo]:
+            languages: List[str] = MISSING
+    ) -> PaginatedRequest[Any, Stream]:
         ...
 
     @overload
     def get_streams(
             self,
             *,
-            game_ids: Set[str],
+            game_ids: List[str],
             stream_type: Literal['all', 'live'] = 'all',
-            languages: Set[str] = frozenset()
-    ) -> PaginatedRequest[..., StreamInfo]:
+            languages: List[str] = MISSING
+    ) -> PaginatedRequest[Any, Stream]:
         ...
 
     @overload
     def get_streams(
             self,
             *,
-            user_ids: Set[str],
-            user_logins: Set[str],
+            user_ids: List[str],
+            user_logins: List[str],
             stream_type: Literal['all', 'live'] = 'all',
-            languages: Set[str] = frozenset()
-    ) -> PaginatedRequest[..., StreamInfo]:
+            languages: List[str] = MISSING
+    ) -> PaginatedRequest[Any, Stream]:
         ...
 
     @overload
     def get_streams(
             self,
             *,
-            user_ids: Set[str],
-            game_ids: Set[str],
+            user_ids: List[str],
+            game_ids: List[str],
             stream_type: Literal['all', 'live'] = 'all',
-            languages: Set[str] = frozenset()
-    ) -> PaginatedRequest[..., StreamInfo]:
+            languages: List[str] = MISSING
+    ) -> PaginatedRequest[Any, Stream]:
         ...
 
     @overload
     def get_streams(
             self,
             *,
-            user_logins: Set[str],
-            game_ids: Set[str],
+            user_logins: List[str],
+            game_ids: List[str],
             stream_type: Literal['all', 'live'] = 'all',
-            languages: Set[str] = frozenset()
-    ) -> PaginatedRequest[..., StreamInfo]:
+            languages: List[str] = MISSING
+    ) -> PaginatedRequest[Any, Stream]:
         ...
 
     @overload
     def get_streams(
             self,
             *,
-            user_ids: Set[str],
-            user_logins: Set[str],
-            game_ids: Set[str],
+            user_ids: List[str],
+            user_logins: List[str],
+            game_ids: List[str],
             stream_type: Literal['all', 'live'] = 'all',
-            languages: Set[str] = frozenset()
-    ) -> PaginatedRequest[..., StreamInfo]:
+            languages: List[str] = MISSING
+    ) -> PaginatedRequest[Any, Stream]:
         ...
 
     def get_streams(
             self,
             *,
-            user_ids: Set[str] = frozenset(),
-            user_logins: Set[str] = frozenset(),
-            game_ids: Set[str] = frozenset(),
+            user_ids: List[str] = MISSING,
+            user_logins: List[str] = MISSING,
+            game_ids: List[str] = MISSING,
             stream_type: Literal['all', 'live'] = 'all',
-            languages: Set[str] = frozenset()
-    ) -> PaginatedRequest[..., StreamInfo]:
+            languages: List[str] = MISSING
+    ) -> PaginatedRequest[Any, Stream]:
         """
         Gets all live streams.
 
@@ -1505,26 +1507,26 @@ class BaseAPI:
 
         Parameters
         ----------
-        user_ids: Set[str]
+        user_ids: List[str], Optional
             User IDs used to filter the list of streams.
             Maximum of 100 IDs.
-        user_logins: Set[str]
+        user_logins: List[str], Optional
             User login names used to filter the list of streams.
             Maximum of 100 login names.
-        game_ids: Set[str]
+        game_ids: List[str], Optional
             Game (category) IDs used to filter the list of streams.
             Maximum of 100 IDs.
         stream_type: Literal['all', 'live']
             The type of stream to filter the list of streams by. Possible values are: 'all', 'live'.
             Default is 'all'.
-        languages: Set[str]
+        languages: List[str], Optional
             Language codes used to filter the list of streams.
             Use ISO 639-1 two-letter code (e.g., 'en' for English). Use 'other' if the language is not supported.
             Maximum of 100 language codes.
 
         Returns
         -------
-        PaginatedRequest[..., StreamInfo]
+        PaginatedRequest[Any, Stream]
             A paginated collection of Stream objects.
 
         Raises
@@ -1538,6 +1540,10 @@ class BaseAPI:
         Unauthorized
             If the token is invalid or expired.
         """
+        user_ids = user_ids or []
+        user_logins = user_logins or []
+        game_ids = game_ids or []
+        languages = languages or []
         for param_name, param_set in [
             ('user_ids', user_ids),
             ('user_logins', user_logins),
@@ -1557,10 +1563,9 @@ class BaseAPI:
             game_ids=game_ids,
             stream_type=stream_type,
             languages=languages,
-            fetch_limit=None
+            fetch_limit=MISSING
         )
-        paginated_request._data_transform = lambda data: tuple(StreamInfo.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(Stream(item) for item in data['data']))
 
     async def get_content_classification_labels(
             self,
@@ -1568,7 +1573,7 @@ class BaseAPI:
             'es-ES', 'es-MX', 'fi-FI', 'fr-FR', 'hu-HU', 'it-IT', 'ja-JP',
             'ko-KR', 'nl-NL', 'no-NO', 'pl-PL', 'pt-BR', 'pt-PT', 'ro-RO', 'ru-RU',
             'sk-SK', 'sv-SE', 'th-TH', 'tr-TR', 'vi-VN', 'zh-CN', 'zh-TW'] = 'en-US'
-    ) -> Tuple[ContentClassificationLabel, ...]:
+    ) -> List[ContentClassificationLabel]:
         """
         Gets information about Twitch content classification labels.
 
@@ -1591,8 +1596,8 @@ class BaseAPI:
 
         Returns
         -------
-        Tuple[ContentClassificationLabel, ...]
-            A tuple of ContentClassificationLabel objects containing information about
+        List[ContentClassificationLabel]
+            A list of ContentClassificationLabel objects containing information about
             the available content classification labels.
 
         Raises
@@ -1605,15 +1610,15 @@ class BaseAPI:
             If the token is invalid or expired.
         """
         data = await self._state.http.get_content_classification_labels(self.id, locale=locale)
-        return tuple(ContentClassificationLabel.from_data(label) for label in data['data'])
+        return list(ContentClassificationLabel(label) for label in data['data'])
 
     def get_channel_stream_schedule(
             self,
             user_id: str,
-            segment_ids: Set[str] = frozenset(),
-            start_time: Optional[datetime] = None,
-            limit: Optional[int] = 25
-    ) -> PaginatedRequest[..., ChannelStreamSchedule]:
+            segment_ids: List[str] = MISSING,
+            start_time: datetime = MISSING,
+            limit: int | None = 25
+    ) -> PaginatedRequest[Any, ChannelSchedule]:
         """
         Gets the broadcaster's streaming schedule.
 
@@ -1628,18 +1633,18 @@ class BaseAPI:
         ----------
         user_id: str
             The ID of the broadcaster that owns the streaming schedule you want to get.
-        segment_ids: Set[str]
+        segment_ids: List[str], Optional
             The IDs of the scheduled segments to return. Maximum of 100 IDs.
-        start_time: Optional[datetime.datetime]
+        start_time: datetime.datetime, Optional
             The UTC date and time that identifies when in the broadcaster's schedule to start returning segments.
             If not specified, returns segments starting after the current UTC date and time.
             Naive datetime objects are treated as UTC.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of segments to fetch.
 
         Returns
         -------
-        PaginatedRequest[..., ChannelStreamSchedule]
+        PaginatedRequest[Any, ChannelSchedule]
             A paginated collection containing the broadcaster's streaming schedule.
 
         Raises
@@ -1656,10 +1661,11 @@ class BaseAPI:
         NotFound
             If the broadcaster has not created a streaming schedule.
         """
+        segment_ids = segment_ids or []
         if len(segment_ids) > 100:
             raise ValueError("segment_ids must not exceed 100 items")
 
-        start_time_str = to_rfc3339_string(normalize_timezone(start_time)) if start_time else None
+        start_time_str = to_rfc3339_string(start_time) if start_time else MISSING
 
         paginated_request = self._state.http.get_channel_stream_schedule(
             self.id,
@@ -1668,14 +1674,13 @@ class BaseAPI:
             start_time=start_time_str,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: ChannelStreamSchedule.from_data(data)
-        return paginated_request
+        return paginated_request.transform(lambda data: [ChannelSchedule(data['data'])])
 
     async def update_drops_entitlements(
             self,
             fulfillment_status: Literal["CLAIMED", "FULFILLED"],
-            entitlement_ids: Set[str]
-    ) -> Tuple[DropsEntitlementUpdate, ...]:
+            entitlement_ids: List[str]
+    ) -> List[DropsEntitlementUpdate]:
         """
         Updates the Drop entitlement's fulfillment status.
 
@@ -1697,13 +1702,13 @@ class BaseAPI:
         ----------
         fulfillment_status: Literal["CLAIMED", "FULFILLED"]
             The fulfillment status to set the entitlements to. Possible values are:
-        entitlement_ids:Set[str]
-            A set of IDs that identify the entitlements to update.
+        entitlement_ids:List[str]
+            A list of IDs that identify the entitlements to update.
 
         Returns
         -------
-        Tuple[DropsEntitlementUpdate, ...]
-            A tuple of DropsEntitlementUpdate objects indicating which entitlements were successfully
+        List[DropsEntitlementUpdate]
+            A list of DropsEntitlementUpdate objects indicating which entitlements were successfully
             updated and those that weren't.
 
         Raises
@@ -1730,7 +1735,7 @@ class BaseAPI:
             entitlement_ids=entitlement_ids,
             fulfillment_status=fulfillment_status
         )
-        return tuple(DropsEntitlementUpdate.from_data(update_data) for update_data in data['data'] or [])
+        return list(DropsEntitlementUpdate(update_data) for update_data in data['data'] or [])
 
     async def create_eventsub_subscription(
             self,
@@ -1738,7 +1743,7 @@ class BaseAPI:
             subscription_version: str,
             transport: Dict[str, Any],
             condition: Dict[str, Any]
-    ) -> Tuple[Subscription, Tuple[int, int, int]]:
+    ) -> List[EventSubSubscription | List[int]]:
         """
         Creates an EventSub subscription to receive notifications when events occur.
 
@@ -1766,10 +1771,10 @@ class BaseAPI:
 
         Returns
         -------
-        Tuple[Subscription, Tuple[int, int, int]]
-            A tuple containing:
-            - The created Subscription object
-            - A tuple of (total_subscriptions, total_cost, max_total_cost)
+        List[EventSubSubscription | List[int]]
+            A list containing:
+            - The created EventSubSubscription object
+            - A list of (total_subscriptions, total_cost, max_total_cost)
 
         Raises
         ------
@@ -1784,6 +1789,7 @@ class BaseAPI:
         Forbidden
             If the scope is insufficient for the subscription type.
         """
+        from .eventsub.event import EventSubSubscription
         data = await self._state.http.create_eventsub_subscription(
             self.id,
             subscription_type=subscription_type,
@@ -1791,9 +1797,14 @@ class BaseAPI:
             subscription_condition=condition,
             transport=transport,
         )
-        return Subscription.from_data(data['data'][0]), (data['total'], data['total_cost'], data['max_total_cost'])
+        return [EventSubSubscription(data['data'][0]), [data['total'], data['total_cost'], data['max_total_cost']]]
 
-    def get_eventsub_subscriptions(self, limit: Optional[int] = 100) -> PaginatedRequest[..., Subscription]:
+    @staticmethod
+    def _to_eventsub_subscriptions(data: EventSubSubscriptionsDict) -> List[EventSubSubscription]:
+        from .eventsub.event import EventSubSubscription
+        return [EventSubSubscription(item) for item in data['data']]
+
+    def get_eventsub_subscriptions(self, limit: int | None = 100) -> PaginatedRequest[Any, EventSubSubscription]:
         """
         Gets a list of all EventSub subscriptions that the client in the access token created.
 
@@ -1806,13 +1817,13 @@ class BaseAPI:
 
         Parameters
         ----------
-        limit: Optional[int]
+        limit: int | None
             The maximum total number of EventSub subscriptions to fetch.
 
         Returns
         -------
-        PaginatedRequest[..., Subscription]
-            A paginated collection of Subscription objects.
+        PaginatedRequest[Any, EventSubSubscription]
+            A paginated collection of EventSubSubscription objects.
 
         Raises
         ------
@@ -1826,13 +1837,12 @@ class BaseAPI:
         paginated_request = self._state.http.get_eventsub_subscriptions(
             self.id,
             fetch_limit=limit,
-            subscription_id=None,
-            subscriptions_type=None,
-            subscription_user_id=None,
-            status=None,
+            subscription_id=MISSING,
+            subscriptions_type=MISSING,
+            subscription_user_id=MISSING,
+            status=MISSING,
         )
-        paginated_request._data_transform = lambda data: tuple(Subscription.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(self._to_eventsub_subscriptions)
 
     def get_eventsub_subscriptions_by_status(
             self,
@@ -1843,6 +1853,7 @@ class BaseAPI:
                 'notification_failures_exceeded',
                 'authorization_revoked',
                 'moderator_removed',
+                'guest_star_moderator_removed',
                 'user_removed',
                 'chat_user_banned',
                 'version_removed',
@@ -1850,14 +1861,15 @@ class BaseAPI:
                 'websocket_disconnected',
                 'websocket_failed_ping_pong',
                 'websocket_received_inbound_traffic',
-                'websocket_state_unused',
+                'websocket_connection_unused',
                 'websocket_internal_error',
                 'websocket_network_timeout',
                 'websocket_network_error',
-                'websocket_failed_to_reconnect'
+                'websocket_failed_to_reconnect',
+                'conduit_deleted',
             ],
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., Subscription]:
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, EventSubSubscription]:
         """
         Gets a list of EventSub subscriptions filtered by status.
 
@@ -1873,18 +1885,19 @@ class BaseAPI:
         status: str
             Filter subscriptions by its status. Possible values are:
             'enabled', 'webhook_callback_verification_pending', 'webhook_callback_verification_failed',
-            'notification_failures_exceeded', 'authorization_revoked', 'moderator_removed', 'user_removed',
-            'chat_user_banned', 'version_removed', 'beta_maintenance', 'websocket_disconnected',
-            'websocket_failed_ping_pong', 'websocket_received_inbound_traffic', 'websocket_state_unused',
+            'notification_failures_exceeded', 'authorization_revoked', 'moderator_removed',
+            'guest_star_moderator_removed', 'user_removed', 'chat_user_banned', 'version_removed',
+            'beta_maintenance', 'websocket_disconnected', 'websocket_failed_ping_pong',
+            'websocket_received_inbound_traffic', 'websocket_connection_unused',
             'websocket_internal_error', 'websocket_network_timeout', 'websocket_network_error',
-            'websocket_failed_to_reconnect'
-        limit: Optional[int]
+            'websocket_failed_to_reconnect', 'conduit_deleted'
+        limit: int | None
             The maximum total number of EventSub subscriptions to fetch.
 
         Returns
         -------
-        PaginatedRequest[..., Subscription]
-            A paginated collection of Subscription objects.
+        PaginatedRequest[Any, EventSubSubscription]
+            A paginated collection of EventSubSubscription objects.
 
         Raises
         ------
@@ -1899,18 +1912,17 @@ class BaseAPI:
             self.id,
             status=status,
             fetch_limit=limit,
-            subscription_id=None,
-            subscriptions_type=None,
-            subscription_user_id=None
+            subscription_id=MISSING,
+            subscriptions_type=MISSING,
+            subscription_user_id=MISSING
         )
-        paginated_request._data_transform = lambda data: tuple(Subscription.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(self._to_eventsub_subscriptions)
 
     def get_eventsub_subscriptions_by_type(
             self,
             subscriptions_type: str,
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., Subscription]:
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, EventSubSubscription]:
         """
         Gets a list of EventSub subscriptions filtered by subscription type.
 
@@ -1925,13 +1937,13 @@ class BaseAPI:
         ----------
         subscriptions_type: str
             Filter subscriptions by subscription type. For a list of subscription types, see Subscription Types.
-        limit: Optional[int]
+        limit: int | None
             The maximum total number of EventSub subscriptions to fetch.
 
         Returns
         -------
-        PaginatedRequest[..., Subscription]
-            A paginated collection of Subscription objects.
+        PaginatedRequest[Any, EventSubSubscription]
+            A paginated collection of EventSubSubscription objects.
 
         Raises
         ------
@@ -1946,18 +1958,17 @@ class BaseAPI:
             self.id,
             subscriptions_type=subscriptions_type,
             fetch_limit=limit,
-            subscription_id=None,
-            subscription_user_id=None,
-            status=None
+            subscription_id=MISSING,
+            subscription_user_id=MISSING,
+            status=MISSING
         )
-        paginated_request._data_transform = lambda data: tuple(Subscription.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(self._to_eventsub_subscriptions)
 
     def get_eventsub_subscriptions_by_user_id(
             self,
             user_id: str,
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., Subscription]:
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, EventSubSubscription]:
         """
         Gets a list of EventSub subscriptions filtered by user ID.
 
@@ -1973,13 +1984,13 @@ class BaseAPI:
         user_id: str
             Filter subscriptions by user ID. The response contains subscriptions where this ID matches
             a user ID that you specified in the Condition object when you created the subscription.
-        limit: Optional[int]
+        limit: int | None
             The maximum total number of EventSub subscriptions to fetch.
 
         Returns
         -------
-        PaginatedRequest[..., Subscription]
-            A paginated collection of Subscription objects.
+        PaginatedRequest[Any, EventSubSubscription]
+            A paginated collection of EventSubSubscription objects.
 
         Raises
         ------
@@ -1994,14 +2005,13 @@ class BaseAPI:
             self.id,
             subscription_user_id=user_id,
             fetch_limit=limit,
-            subscription_id=None,
-            status=None,
-            subscriptions_type=None
+            subscription_id=MISSING,
+            status=MISSING,
+            subscriptions_type=MISSING
         )
-        paginated_request._data_transform = lambda data: tuple(Subscription.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(self._to_eventsub_subscriptions)
 
-    async def get_eventsub_subscription_by_id(self, subscription_id: str) -> Optional[Subscription]:
+    async def get_eventsub_subscription_by_id(self, subscription_id: str) -> EventSubSubscription | None:
         """
         Gets a specific EventSub subscription by its ID.
 
@@ -2020,7 +2030,7 @@ class BaseAPI:
 
         Returns
         -------
-        Optional[Subscription]
+        EventSubSubscription | None
             The EventSub subscription if found, None if not found or not owned by the client.
 
         Raises
@@ -2038,15 +2048,15 @@ class BaseAPI:
             self.id,
             subscription_id=subscription_id,
             fetch_limit=1,
-            subscriptions_type=None,
-            subscription_user_id=None,
-            status=None
+            subscriptions_type=MISSING,
+            subscription_user_id=MISSING,
+            status=MISSING
         )
-        paginated_request._data_transform = lambda data: tuple(Subscription.from_data(item) for item in data['data'])
+        paginated_request = paginated_request.transform(self._to_eventsub_subscriptions)
         subscriptions = await paginated_request.next()
         return subscriptions[0] if subscriptions else None
 
-    async def get_eventsub_subscriptions_summary(self) -> Tuple[int, int, int]:
+    async def get_eventsub_subscriptions_summary(self) -> List[int]:
         """
         Gets summary information about your EventSub subscriptions including totals and costs.
 
@@ -2059,8 +2069,8 @@ class BaseAPI:
 
         Returns
         -------
-        Tuple[int, int, int]
-            A tuple containing (total, total_cost, max_total_cost):
+        List[int]
+            A list containing (total, total_cost, max_total_cost):
             - total: The total number of subscriptions that you've created
             - total_cost: The sum of all of your subscription costs
             - max_total_cost: The maximum total cost that you're allowed to incur for all subscriptions
@@ -2076,14 +2086,18 @@ class BaseAPI:
         """
         paginated_request = self._state.http.get_eventsub_subscriptions(
             self.id,
-            subscription_id=None,
+            subscription_id=MISSING,
             fetch_limit=1,
-            subscriptions_type=None,
-            subscription_user_id=None,
-            status=None
+            subscriptions_type=MISSING,
+            subscription_user_id=MISSING,
+            status=MISSING
         )
+        paginated_request = paginated_request.transform(lambda response: [response])
         data = await paginated_request.next()
-        return data[0]['total'], data[0]['total_cost'], data[0]['max_total_cost']
+        if not data:
+            return [0, 0, 0]
+        summary = data[0]
+        return [summary['total'], summary['total_cost'], summary['max_total_cost']]
 
     async def delete_eventsub_subscription(self, subscription_id: str) -> None:
         """
@@ -2115,7 +2129,8 @@ class BaseAPI:
         """
         await self._state.http.delete_eventsub_subscription(self.id, subscription_id=subscription_id)
 
-    def get_extension_live_channels(self, extension_id: str, limit: Optional[int] = 100) -> PaginatedRequest[..., ExtensionLiveChannel]:
+    def get_extension_live_channels(self, extension_id: str, limit: int | None = 100) -> PaginatedRequest[
+        ..., ExtensionLiveChannel]:
         """
         Gets a list of broadcasters that are streaming live and have installed or activated the specified extension.
 
@@ -2130,12 +2145,12 @@ class BaseAPI:
         ----------
         extension_id: str
             The ID of the extension whose installed or activated channels you want to get.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of items to return.
 
         Returns
         -------
-        PaginatedRequest[..., ExtensionLiveChannel]
+        PaginatedRequest[Any, ExtensionLiveChannel]
             A paginated collection of ExtensionLiveChannel objects.
 
         Raises
@@ -2152,10 +2167,10 @@ class BaseAPI:
             extension_id=extension_id,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(ExtensionLiveChannel.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(ExtensionLiveChannel(item) for item in data['data']))
 
-    async def get_extension_channel_configuration(self, broadcaster_id: str, extension_id: str) -> ExtensionConfiguration:
+    async def get_extension_channel_configuration(self, broadcaster_id: str,
+                                                  extension_id: str) -> ExtensionConfigurationSegment:
         """
         Gets the configuration of the extension on the specified channel.
 
@@ -2175,7 +2190,7 @@ class BaseAPI:
 
         Returns
         -------
-        ExtensionConfiguration
+        ExtensionConfigurationSegment
             The extension configuration on the channel.
 
         Raises
@@ -2194,21 +2209,219 @@ class BaseAPI:
             broadcaster_id=broadcaster_id,
             extension_id=extension_id
         )
-        return ExtensionConfiguration.from_data(data['data'][0])
+        return ExtensionConfigurationSegment(data['data'][0])
 
 
 class AppAPI(BaseAPI):
     def __init__(self, app_user_id: str, *, state: ConnectionState) -> None:
         super().__init__(app_user_id, state=state)
 
+    async def get_client_credentials_token(self) -> AppAccessToken:
+        """
+        Gets an app access token using the client credentials grant flow.
+
+        The client ID and client secret configured on the application are used
+        automatically; you do not need to pass them.
+
+        Returns
+        -------
+        AppAccessToken
+            The app access token and its metadata.
+
+        Raises
+        ------
+        BadRequest
+            If the client ID is invalid.
+        Forbidden
+            If the client secret is invalid.
+        Unauthorized
+            If the client credentials are invalid.
+        """
+        data = await self._state.http.get_client_credentials_token(self.id)
+        return AppAccessToken(data)
+
+    async def exchange_authorization_code(self, code: str, redirect_uri: str) -> UserAccessToken:
+        """
+        Exchanges an authorization code for a user access token.
+
+        Parameters
+        ----------
+        code: str
+            The authorization code returned to the redirect URI.
+        redirect_uri: str
+            The redirect URI used during the authorization request. It must match exactly.
+
+        Returns
+        -------
+        UserAccessToken
+            The user access token, refresh token, and granted scopes.
+
+        Raises
+        ------
+        BadRequest
+            If the authorization code is invalid, expired, or the redirect URI does not match.
+        Unauthorized
+            If the client credentials are invalid.
+        """
+        data = await self._state.http.exchange_authorization_code(self.id, code=code, redirect_uri=redirect_uri)
+        return UserAccessToken(data)
+
+    async def exchange_pkce_authorization_code(
+            self,
+            code: str,
+            redirect_uri: str,
+            code_verifier: str
+    ) -> UserAccessToken:
+        """
+        Exchanges a PKCE authorization code for a user access token.
+
+        Parameters
+        ----------
+        code: str
+            The authorization code returned to the redirect URI.
+        redirect_uri: str
+            The redirect URI used during the authorization request. It must match exactly.
+        code_verifier: str
+            The PKCE code verifier used to generate the authorization code challenge.
+
+        Returns
+        -------
+        UserAccessToken
+            The user access token, refresh token, and granted scopes.
+
+        Raises
+        ------
+        BadRequest
+            If the authorization code, redirect URI, or code verifier is invalid.
+        Unauthorized
+            If the client credentials are invalid.
+        """
+        data = await self._state.http.exchange_pkce_authorization_code(
+            self.id,
+            code=code,
+            redirect_uri=redirect_uri,
+            code_verifier=code_verifier
+        )
+        return UserAccessToken(data)
+
+    async def request_device_code(self, scopes: Iterable[str] = ()) -> DeviceAuthorization:
+        """
+        Requests a device code for the device code grant flow.
+
+        Parameters
+        ----------
+        scopes: Iterable[str]
+            The scopes to request. If empty, no scopes are requested.
+
+        Returns
+        -------
+        DeviceAuthorization
+            The device code, user code, verification URI, and polling interval.
+
+        Raises
+        ------
+        BadRequest
+            If the client ID or scopes are invalid.
+        Forbidden
+            If the client is not authorized for the device code flow.
+        """
+        data = await self._state.http.request_device_code(self.id, scopes=scopes)
+        return DeviceAuthorization(data)
+
+    async def exchange_device_code(self, device_code: str) -> UserAccessToken:
+        """
+        Exchanges a device code for a user access token.
+
+        Parameters
+        ----------
+        device_code: str
+            The device code returned by :meth:`request_device_code`.
+
+        Returns
+        -------
+        UserAccessToken
+            The user access token, refresh token, and granted scopes.
+
+        Raises
+        ------
+        BadRequest
+            If the device code is invalid, expired, or the user has not authorized yet.
+        Unauthorized
+            If the client credentials are invalid.
+        """
+        data = await self._state.http.exchange_device_code(self.id, device_code=device_code)
+        return UserAccessToken(data)
+
+    async def validate_access_token(self, token: str) -> ValidateToken:
+        """
+        Validates an access token.
+
+        Parameters
+        ----------
+        token: str
+            The access token to validate.
+
+        Returns
+        -------
+        ValidateToken
+            Information about the token, including its owner, scopes, and expiry.
+
+        Raises
+        ------
+        Unauthorized
+            If the token is invalid.
+        """
+        data = await self._state.http.validate_access_token(self.id, token=token)
+        return ValidateToken(data)
+
+    async def refresh_access_token(self, refresh_token: str) -> UserAccessToken:
+        """
+        Refreshes a user access token.
+
+        Parameters
+        ----------
+        refresh_token: str
+            The refresh token used to obtain a new access token.
+
+        Returns
+        -------
+        UserAccessToken
+            The new user access token and refresh token.
+
+        Raises
+        ------
+        BadRequest
+            If the refresh token is invalid.
+        Unauthorized
+            If the refresh token is expired or invalid.
+        """
+        data = await self._state.http.refresh_access_token(self.id, refresh_token=refresh_token)
+        return UserAccessToken(data)
+
+    async def revoke_access_token(self, token: str) -> None:
+        """
+        Revokes an access token.
+
+        Parameters
+        ----------
+        token: str
+            The access token to revoke.
+
+        Raises
+        ------
+        BadRequest
+            If the access token is invalid.
+        """
+        await self._state.http.revoke_access_token(self.id, token=token)
+
     async def send_chat_message(
             self,
             broadcaster_id: str,
             sender_id: str,
             message: str,
-            reply_message_id: Optional[str] = None,
-            for_source_only: Optional[bool] = None
-    ) -> SendMessageStatus:
+            reply_message_id: str = MISSING,
+            for_source_only: bool = MISSING
+    ) -> SentChatMessage:
         """
         Sends a message to the broadcaster's chat room using an app access token.
 
@@ -2235,16 +2448,16 @@ class AppAPI(BaseAPI):
         message: str
             The message to send. Max 500 characters. Can include emoticons using
             their case-sensitive names without colons (e.g., bleedPurple).
-        reply_message_id: Optional[str]
+        reply_message_id: str, Optional
             The ID of the message to reply to.
-        for_source_only: Optional[bool]
+        for_source_only: bool, Optional
             Whether the message is sent only to the source channel. Note: This parameter
             can only be set when using an App Access Token. Default behavior changes
             to True on May 19, 2025.
 
         Returns
         -------
-        SendMessageStatus
+        SentChatMessage
             The status of the sent-message.
 
         Raises
@@ -2271,16 +2484,16 @@ class AppAPI(BaseAPI):
             reply_parent_message_id=reply_message_id,
             for_source_only=for_source_only
         )
-        return SendMessageStatus.from_data(data['data'][0])
+        return SentChatMessage(data['data'][0])
 
     def get_drops_entitlements(
             self,
-            entitlement_ids: Set[str] = frozenset(),
-            user_id: Optional[str] = None,
-            game_id: Optional[str] = None,
-            fulfillment_status: Optional[Literal['CLAIMED', 'FULFILLED']] = None,
-            limit: Optional[int] = 1000
-    ) -> PaginatedRequest[..., DropsEntitlement]:
+            entitlement_ids: List[str] = MISSING,
+            user_id: str = MISSING,
+            game_id: str = MISSING,
+            fulfillment_status: Literal['CLAIMED', 'FULFILLED'] = MISSING,
+            limit: int | None = 1000
+    ) -> PaginatedRequest[Any, DropsEntitlement]:
         """
         Gets an organization's list of entitlements that have been granted to a game, a user, or both.
 
@@ -2297,22 +2510,22 @@ class AppAPI(BaseAPI):
 
         Parameters
         ----------
-        entitlement_ids: Set[str]
+        entitlement_ids: List[str], Optional
             IDs that identify the entitlements to get.
             Maximum of 100 IDs.
-        user_id: Optional[str]
+        user_id: str, Optional
             An ID that identifies a user that was granted entitlements.
-        game_id: Optional[str]
+        game_id: str, Optional
             An ID that identifies a game that offered entitlements.
-        fulfillment_status: Optional[Literal['CLAIMED', 'FULFILLED']]
+        fulfillment_status: Literal['CLAIMED', 'FULFILLED'], Optional
             The entitlement's fulfillment status. Used to filter the list to only those with the specified status.
             Possible values are: 'CLAIMED', 'FULFILLED'.
-        limit: Optional[int]
+        limit: int | None
             The maximum total number of drops entitlements to fetch.
 
         Returns
         -------
-        PaginatedRequest[..., DropsEntitlement]
+        PaginatedRequest[Any, DropsEntitlement]
             A paginated collection of DropsEntitlement objects.
 
         Raises
@@ -2331,6 +2544,7 @@ class AppAPI(BaseAPI):
             If organization doesn't own the game specified in game_id, or organization doesn't own the entitlements
             specified in ids.
         """
+        entitlement_ids = entitlement_ids or []
         if len(entitlement_ids) > 100:
             raise ValueError("entitlement_ids must not exceed 100 items")
 
@@ -2342,12 +2556,11 @@ class AppAPI(BaseAPI):
             fulfillment_status=fulfillment_status,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(
-            DropsEntitlement.from_data(item) for item in data['data']
-        )
-        return paginated_request
+        return paginated_request.transform(lambda data: list(
+            DropsEntitlement(item) for item in data['data']
+        ))
 
-    async def get_conduits(self) -> Tuple[Conduit, ...]:
+    async def get_conduits(self) -> List[Conduit]:
         """
         Gets information about the conduits for EventSub.
 
@@ -2359,8 +2572,8 @@ class AppAPI(BaseAPI):
 
         Returns
         -------
-        Tuple[Conduit, ...]
-            A tuple of Conduit objects.
+        List[Conduit]
+            A list of Conduit objects.
 
         Raises
         ------
@@ -2370,7 +2583,7 @@ class AppAPI(BaseAPI):
             If the token is invalid or expired.
         """
         data = await self._state.http.get_conduits(self.id)
-        return tuple(Conduit.from_data(conduit) for conduit in data['data'])
+        return list(Conduit(conduit) for conduit in data['data'])
 
     async def create_conduit(self, shard_count: int) -> Conduit:
         """
@@ -2408,7 +2621,7 @@ class AppAPI(BaseAPI):
         if shard_count > 20000:
             raise ValueError("shard_count must be <= 20000")
         data = await self._state.http.create_conduit(self.id, shard_count=shard_count)
-        return Conduit.from_data(data['data'][0])
+        return Conduit(data['data'][0])
 
     async def update_conduit(self, conduit_id: str, shard_count: int) -> Conduit:
         """
@@ -2448,7 +2661,7 @@ class AppAPI(BaseAPI):
         if shard_count > 20000:
             raise ValueError("shard_count must be <= 20000")
         data = await self._state.http.update_conduit(self.id, conduit_id=conduit_id, shard_count=shard_count)
-        return Conduit.from_data(data['data'][0])
+        return Conduit(data['data'][0])
 
     async def delete_conduit(self, conduit_id: str) -> None:
         """
@@ -2481,9 +2694,9 @@ class AppAPI(BaseAPI):
     def get_conduit_shards(
             self,
             conduit_id: str,
-            status: Optional[str] = None,
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., ConduitShard]:
+            status: str = MISSING,
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, ConduitShard]:
         """
         Gets the shards for a conduit.
 
@@ -2497,14 +2710,14 @@ class AppAPI(BaseAPI):
         ----------
         conduit_id: str
             The ID of the conduit.
-        status: Optional[str]
+        status: str, Optional
             Filter by shard status.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of shards to return.
 
         Returns
         -------
-        PaginatedRequest[..., ConduitShard]
+        PaginatedRequest[Any, ConduitShard]
             A paginated collection of ConduitShard objects.
 
         Raises
@@ -2524,10 +2737,9 @@ class AppAPI(BaseAPI):
             status=status,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(ConduitShard.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(ConduitShard(item) for item in data['data']))
 
-    async def update_conduit_shards(self, conduit_id: str, shards: Tuple[Dict[str, Any]]) -> ConduitShardUpdate:
+    async def update_conduit_shards(self, conduit_id: str, shards: List[Dict[str, Any]]) -> ConduitShardUpdate:
         """
         Updates the shards for a conduit.
 
@@ -2541,7 +2753,7 @@ class AppAPI(BaseAPI):
         ----------
         conduit_id: str
             The ID of the conduit.
-        shards: Tuple[Dict[str, Any]]
+        shards: List[Dict[str, Any]]
             The list of shard updates.
 
         Returns
@@ -2565,14 +2777,14 @@ class AppAPI(BaseAPI):
             conduit_id=conduit_id,
             shards=shards
         )
-        return ConduitShardUpdate.from_data(data)
+        return ConduitShardUpdate(data)
 
     def get_extension_transactions(
             self,
             extension_id: str,
-            transaction_ids: Set[str] = frozenset(),
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., ExtensionTransaction]:
+            transaction_ids: List[str] = MISSING,
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, ExtensionTransaction]:
         """
         Gets transactions for the specified extension.
 
@@ -2586,14 +2798,14 @@ class AppAPI(BaseAPI):
         ----------
         extension_id: str
             The ID of the extension.
-        transaction_ids: Set[str]
+        transaction_ids: List[str], Optional
             Transaction IDs to look up. Max 100.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of items to return.
 
         Returns
         -------
-        PaginatedRequest[..., ExtensionTransaction]
+        PaginatedRequest[Any, ExtensionTransaction]
             A paginated collection of ExtensionTransaction objects.
 
         Raises
@@ -2607,6 +2819,7 @@ class AppAPI(BaseAPI):
         Unauthorized
             If token invalid or client ID mismatch.
         """
+        transaction_ids = transaction_ids or []
         if len(transaction_ids) > 100:
             raise ValueError("transaction_ids must not exceed 100 items")
 
@@ -2616,15 +2829,14 @@ class AppAPI(BaseAPI):
             transaction_ids=transaction_ids,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(
-            ExtensionTransaction.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(
+            ExtensionTransaction(item) for item in data['data']))
 
     async def get_extension_bits_products(
             self,
             extension_id: str,
             should_include_all: bool = False
-    ) -> Tuple[ExtensionBitsProduct, ...]:
+    ) -> List[ExtensionBitsProduct]:
         """
         Gets the Bits products for the specified extension.
 
@@ -2643,8 +2855,8 @@ class AppAPI(BaseAPI):
 
         Returns
         -------
-        Tuple[ExtensionBitsProduct, ...]
-            A tuple of ExtensionBitsProduct objects.
+        List[ExtensionBitsProduct]
+            A list of ExtensionBitsProduct objects.
 
         Raises
         ------
@@ -2660,7 +2872,7 @@ class AppAPI(BaseAPI):
             extension_id=extension_id,
             should_include_all=should_include_all
         )
-        return tuple(ExtensionBitsProduct.from_data(item) for item in data['data'])
+        return list(ExtensionBitsProduct(item) for item in data['data'])
 
     async def update_extension_bits_product(
             self,
@@ -2669,8 +2881,8 @@ class AppAPI(BaseAPI):
             cost: Dict[str, Any],
             name: str,
             in_development: bool = False,
-            display_name: Optional[str] = None,
-            expiration: Optional[str] = None,
+            display_name: str = MISSING,
+            expiration: str = MISSING,
             is_broadcast: bool = False
     ) -> ExtensionBitsProduct:
         """
@@ -2694,9 +2906,9 @@ class AppAPI(BaseAPI):
             The name of the product.
         in_development: bool
             Whether the product is in development.
-        display_name: Optional[str]
+        display_name: str, Optional
             The display name.
-        expiration: Optional[str]
+        expiration: str, Optional
             The expiration date.
         is_broadcast: bool
             Whether the product is broadcast.
@@ -2726,9 +2938,9 @@ class AppAPI(BaseAPI):
             expiration=expiration,
             is_broadcast=is_broadcast
         )
-        return ExtensionBitsProduct.from_data(data['data'][0])
+        return ExtensionBitsProduct(data['data'][0])
 
-    async def get_user_authorizations(self, user_ids: Set[str]) -> Tuple[UserAuthorization, ...]:
+    async def get_user_authorizations(self, user_ids: List[str]) -> List[UserAuthorization]:
         """
         Gets the authorization scopes that the specified user(s) have granted the application.
 
@@ -2740,14 +2952,14 @@ class AppAPI(BaseAPI):
 
         Parameters
         ----------
-        user_ids: Set[str]
+        user_ids: List[str]
             The ID of the user(s) you want to check authorization for.
             Maximum of 10 IDs allowed.
 
         Returns
         -------
-        Tuple[UserAuthorization, ...]
-            A tuple of UserAuthorization objects containing user information and their authorized scopes.
+        List[UserAuthorization]
+            A list of UserAuthorization objects containing user information and their authorized scopes.
 
         Raises
         ------
@@ -2766,11 +2978,10 @@ class AppAPI(BaseAPI):
             raise ValueError("user_ids length must be between 1 and 10")
 
         data = await self._state.http.get_user_authorizations(self.id, user_ids=user_ids)
-        return tuple(UserAuthorization.from_data(item) for item in data['data'] or [])
+        return list(UserAuthorization(item) for item in data['data'] or [])
 
 
 class UserAPI(BaseAPI):
-
     if TYPE_CHECKING:
         _state: ClientUserConnectionState
 
@@ -2784,9 +2995,9 @@ class UserAPI(BaseAPI):
             self,
             target_user_id: str,
             status: Literal['ACTIVE_MONITORING', 'RESTRICTED'],
-            moderator_id: Optional[str] = None,
-            broadcaster_id: Optional[str] = None
-    ) -> SuspiciousUserStatus:
+            moderator_id: str = MISSING,
+            broadcaster_id: str = MISSING
+    ) -> SuspiciousChatUser:
         return await super().add_suspicious_user_status(
             target_user_id=target_user_id,
             status=status,
@@ -2797,9 +3008,9 @@ class UserAPI(BaseAPI):
     async def remove_suspicious_user_status(
             self,
             target_user_id: str,
-            moderator_id: Optional[str] = None,
-            broadcaster_id: Optional[str] = None
-    ) -> SuspiciousUserStatus:
+            moderator_id: str = MISSING,
+            broadcaster_id: str = MISSING
+    ) -> SuspiciousChatUser:
         return await super().remove_suspicious_user_status(
             target_user_id=target_user_id,
             moderator_id=moderator_id or self.id,
@@ -2811,9 +3022,9 @@ class UserAPI(BaseAPI):
             vod_id: str,
             vod_offset: int,
             title: str,
-            broadcaster_id: Optional[str] = None,
-            editor_id: Optional[str] = None,
-            duration: Optional[float] = None
+            broadcaster_id: str = MISSING,
+            editor_id: str = MISSING,
+            duration: float = MISSING
     ) -> CreatedClip:
         return await super().create_clip_from_vod(
             broadcaster_id=broadcaster_id or self.id,
@@ -2823,13 +3034,13 @@ class UserAPI(BaseAPI):
             editor_id=editor_id,
             duration=duration
         )
-        
+
     async def get_clips_downloads(
             self,
             broadcaster_id: str,
-            clip_ids: Set[str],
-            editor_id: Optional[str] = None
-    ) -> Tuple[ClipDownload, ...]:
+            clip_ids: List[str],
+            editor_id: str = MISSING
+    ) -> List[ClipDownload]:
         return await super().get_clips_downloads(
             broadcaster_id=broadcaster_id,
             clip_ids=clip_ids,
@@ -2840,72 +3051,65 @@ class UserAPI(BaseAPI):
         await super().delete_eventsub_subscription(subscription_id)
         await self._state.remove_subscription(subscription_id=subscription_id, cost=None)
 
-    @override
-    async def get_channel_emotes(self, user_id: Optional[str] = None) -> Tuple[ChannelEmote, ...]:
+    async def get_channel_emotes(self, user_id: str = MISSING) -> List[Emote]:
         return await super().get_channel_emotes(user_id or self.id)
 
-    @override
-    async def get_channel_chat_badges(self, user_id: Optional[str] = None) -> Tuple[ChatBadgeSet, ...]:
+    async def get_channel_chat_badges(self, user_id: str = MISSING) -> List[ChatBadgeSet]:
         return await super().get_channel_chat_badges(user_id or self.id)
 
-    @override
-    async def get_chat_settings(self, user_id: Optional[str] = None) -> ChatSettings:
+    async def get_chat_settings(self, user_id: str = MISSING) -> ChatSettings:
         return await super().get_chat_settings(user_id or self.id)
 
-    @override
-    async def get_shared_chat_session(self, user_id: Optional[str] = None) -> Optional[SharedChatSession]:
+    async def get_shared_chat_session(self, user_id: str = MISSING) -> SharedChatSession | None:
         return await super().get_shared_chat_session(user_id or self.id)
 
-    @override
-    async def get_user_chat_color(self, user_ids: Optional[Set[str]] = None) -> Tuple[UserChatColor, ...]:
-        return await super().get_user_chat_color(user_ids or {self.id})
+    async def get_user_chat_color(self, user_ids: List[str] = MISSING) -> List[UserChatColor]:
+        return await super().get_user_chat_color(user_ids or [self.id])
 
-    @override
-    async def get_channel_information(self, user_ids: Optional[Set[str]] = None) -> Tuple[ChannelInfo, ...]:
-        return await super().get_channel_information(user_ids or {self.id})
+    async def get_channel_information(self, user_ids: List[str] = MISSING) -> List[ChannelInformation]:
+        return await super().get_channel_information(user_ids or [self.id])
 
-    @override
-    async def get_channel_teams(self, user_id: Optional[str] = None) -> Optional[Tuple[ChannelTeam, ...]]:
+    async def get_channel_teams(self, user_id: str = MISSING) -> List[ChannelTeam] | None:
         return await super().get_channel_teams(user_id or self.id)
 
     def get_channel_stream_schedule(
             self,
-            user_id: Optional[str] = None,
-            segment_ids: Set[str] = frozenset(),
-            start_time: Optional[datetime] = None,
-            limit: Optional[int] = 25
-    ) -> PaginatedRequest[..., ChannelStreamSchedule]:
+            user_id: str = MISSING,
+            segment_ids: List[str] = MISSING,
+            start_time: datetime = MISSING,
+            limit: int | None = 25
+    ) -> PaginatedRequest[Any, ChannelSchedule]:
         return super().get_channel_stream_schedule(user_id or self.id, segment_ids, start_time, limit)
 
     def get_clips_by_user_id(
             self,
-            user_id: Optional[str] = None,
-            started_at: Optional[datetime] = None,
-            ended_at: Optional[datetime] = None,
-            is_featured: Optional[bool] = None,
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., Clip]:
+            user_id: str = MISSING,
+            started_at: datetime = MISSING,
+            ended_at: datetime = MISSING,
+            is_featured: bool = MISSING,
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, Clip]:
         return super().get_clips_by_user_id(user_id or self.id, started_at, ended_at, is_featured, limit)
 
     def get_videos_by_user_id(
             self,
-            user_id: Optional[str] = None,
-            language: Optional[str] = None,
+            user_id: str = MISSING,
+            language: str = MISSING,
             period: Literal['all', 'day', 'month', 'week'] = 'all',
             sort: Literal['time', 'trending', 'views'] = 'time',
             video_type: Literal['all', 'archive', 'highlight', 'upload'] = 'all',
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., Video]:
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, Video]:
         return super().get_videos_by_user_id(user_id or self.id, language, period, sort, video_type, limit)
 
     def get_eventsub_subscriptions_by_user_id(
             self,
-            user_id: Optional[str] = None,
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., Subscription]:
+            user_id: str = MISSING,
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, EventSubSubscription]:
         return super().get_eventsub_subscriptions_by_user_id(user_id or self.id, limit)
 
-    async def start_commercial(self, length: int) -> StarCommercial:
+    async def start_commercial(self, length: int) -> Commercial:
         """
         Starts a commercial on the authenticated user's channel.
 
@@ -2924,7 +3128,7 @@ class UserAPI(BaseAPI):
 
         Returns
         -------
-        StarCommercial
+        Commercial
             The commercial start response containing length, message, and retry_after.
 
         Raises
@@ -2944,14 +3148,14 @@ class UserAPI(BaseAPI):
         if not 1 <= length <= 180:
             raise ValueError("length must be between 1 and 180")
         data = await self._state.http.start_commercial(self.id, length=length)
-        return StarCommercial.from_data(data['data'][0])
+        return Commercial(data['data'][0])
 
     async def send_chat_message(
             self,
             message: str,
-            broadcaster_id: Optional[str] = None,
-            reply_message_id: Optional[str] = None
-    ) -> SendMessageStatus:
+            broadcaster_id: str = MISSING,
+            reply_message_id: str = MISSING
+    ) -> SentChatMessage:
         """
         Sends a message to the broadcaster's chat room.
 
@@ -2970,14 +3174,14 @@ class UserAPI(BaseAPI):
         ----------
         message: str
             The message to send. Max 500 characters.
-        broadcaster_id: str
+        broadcaster_id: str, Optional
             The ID of the broadcaster whose chat room the message will be sent to.
-        reply_message_id: Optional[str]
+        reply_message_id: str, Optional
             The ID of the message to reply to.
 
         Returns
         -------
-        SendMessageStatus
+        SentChatMessage
             The status of the sent-message.
 
         Raises
@@ -3002,11 +3206,11 @@ class UserAPI(BaseAPI):
             sender_id=self.id,
             message=message,
             reply_parent_message_id=reply_message_id,
-            for_source_only=None
+            for_source_only=MISSING
         )
-        return SendMessageStatus.from_data(data['data'][0])
+        return SentChatMessage(data['data'][0])
 
-    def get_ad_schedule(self) -> PaginatedRequest[..., AdSchedule]:
+    def get_ad_schedule(self) -> PaginatedRequest[Any, AdSchedule]:
         """
         Gets the ad schedule for the broadcaster.
 
@@ -3018,7 +3222,7 @@ class UserAPI(BaseAPI):
 
         Returns
         -------
-        PaginatedRequest[..., AdSchedule]
+        PaginatedRequest[Any, AdSchedule]
             A paginated collection of AdSchedule objects.
 
         Raises
@@ -3033,8 +3237,7 @@ class UserAPI(BaseAPI):
             If the token user is not the broadcaster.
         """
         paginated_request = self._state.http.get_ad_schedule(self.id, broadcaster_id=self.id)
-        paginated_request._data_transform = lambda data: tuple(AdSchedule.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(AdSchedule(item) for item in data['data']))
 
     async def snooze_next_ad(self) -> AdSnooze:
         """
@@ -3063,16 +3266,16 @@ class UserAPI(BaseAPI):
             If the token user is not the broadcaster.
         """
         data = await self._state.http.snooze_next_ad(self.id, broadcaster_id=self.id)
-        return AdSnooze.from_data(data['data'][0])
+        return AdSnooze(data['data'][0])
 
     def get_extension_analytics(
             self,
-            extension_id: Optional[str] = None,
-            report_type: Optional[str] = None,
-            started_at: Optional[datetime] = None,
-            ended_at: Optional[datetime] = None,
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., AnalyticsReport]:
+            extension_id: str = MISSING,
+            report_type: str = MISSING,
+            started_at: datetime = MISSING,
+            ended_at: datetime = MISSING,
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, ExtensionAnalytics]:
         """
         Gets analytics reports for extensions.
 
@@ -3084,21 +3287,21 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        extension_id: Optional[str]
+        extension_id: str, Optional
             The ID of the extension.
-        report_type: Optional[str]
+        report_type: str, Optional
             The type of report.
-        started_at: Optional[datetime]
+        started_at: datetime, Optional
             The start date.
-        ended_at: Optional[datetime]
+        ended_at: datetime, Optional
             The end date.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of reports.
 
         Returns
         -------
-        PaginatedRequest[..., AnalyticsReport]
-            A paginated collection of AnalyticsReport objects.
+        PaginatedRequest[Any, ExtensionAnalytics]
+            A paginated collection of ExtensionAnalytics objects.
 
         Raises
         ------
@@ -3111,8 +3314,8 @@ class UserAPI(BaseAPI):
         Forbidden
             If the token user does not own the extension.
         """
-        started_at_str = to_rfc3339_string(normalize_timezone(started_at)) if started_at else None
-        ended_at_str = to_rfc3339_string(normalize_timezone(ended_at)) if ended_at else None
+        started_at_str = to_rfc3339_string(started_at) if started_at else MISSING
+        ended_at_str = to_rfc3339_string(ended_at) if ended_at else MISSING
         paginated_request = self._state.http.get_extension_analytics(
             self.id,
             extension_id=extension_id,
@@ -3121,17 +3324,16 @@ class UserAPI(BaseAPI):
             ended_at=ended_at_str,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(AnalyticsReport.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(ExtensionAnalytics(item) for item in data['data']))
 
     def get_game_analytics(
             self,
-            game_id: Optional[str] = None,
-            report_type: Optional[str] = None,
-            started_at: Optional[datetime] = None,
-            ended_at: Optional[datetime] = None,
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., AnalyticsReport]:
+            game_id: str = MISSING,
+            report_type: str = MISSING,
+            started_at: datetime = MISSING,
+            ended_at: datetime = MISSING,
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, GameAnalytics]:
         """
         Gets analytics reports for games.
 
@@ -3143,21 +3345,21 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        game_id: Optional[str]
+        game_id: str, Optional
             The ID of the game.
-        report_type: Optional[str]
+        report_type: str, Optional
             The type of report.
-        started_at: Optional[datetime]
+        started_at: datetime, Optional
             The start date.
-        ended_at: Optional[datetime]
+        ended_at: datetime, Optional
             The end date.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of reports.
 
         Returns
         -------
-        PaginatedRequest[..., AnalyticsReport]
-            A paginated collection of AnalyticsReport objects.
+        PaginatedRequest[Any, GameAnalytics]
+            A paginated collection of GameAnalytics objects.
 
         Raises
         ------
@@ -3170,8 +3372,8 @@ class UserAPI(BaseAPI):
         Forbidden
             If the token user does not own the game.
         """
-        started_at_str = to_rfc3339_string(normalize_timezone(started_at)) if started_at else None
-        ended_at_str = to_rfc3339_string(normalize_timezone(ended_at)) if ended_at else None
+        started_at_str = to_rfc3339_string(started_at) if started_at else MISSING
+        ended_at_str = to_rfc3339_string(ended_at) if ended_at else MISSING
         paginated_request = self._state.http.get_game_analytics(
             self.id,
             game_id=game_id,
@@ -3180,16 +3382,15 @@ class UserAPI(BaseAPI):
             ended_at=ended_at_str,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(AnalyticsReport.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(GameAnalytics(item) for item in data['data']))
 
     async def get_bits_leaderboard(
             self,
             count: int = 10,
             period: Literal['day', 'week', 'month', 'year', 'all'] = 'all',
-            started_at: Optional[datetime] = None,
-            user_id_filter: Optional[str] = None
-    ) -> Tuple[BitsLeaderboardEntry, ...]:
+            started_at: datetime = MISSING,
+            user_id_filter: str = MISSING
+    ) -> List[BitsLeaderboardEntry]:
         """
         Gets the Bits leaderboard for the authenticated broadcaster.
 
@@ -3205,15 +3406,15 @@ class UserAPI(BaseAPI):
             The number of entries to return. Max 100.
         period: Literal['day', 'week', 'month', 'year', 'all']
             The period for the leaderboard.
-        started_at: Optional[datetime]
+        started_at: datetime, Optional
             The start time for the period.
-        user_id_filter: Optional[str]
+        user_id_filter: str, Optional
             The user ID to filter by.
 
         Returns
         -------
-        Tuple[BitsLeaderboardEntry, ...]
-            A tuple of BitsLeaderboardEntry objects.
+        List[BitsLeaderboardEntry]
+            A list of BitsLeaderboardEntry objects.
 
         Raises
         ------
@@ -3230,7 +3431,7 @@ class UserAPI(BaseAPI):
         """
         if count > 100:
             raise ValueError("count must be <= 100")
-        started_at_str = to_rfc3339_string(normalize_timezone(started_at)) if started_at else None
+        started_at_str = to_rfc3339_string(started_at) if started_at else MISSING
         data = await self._state.http.get_bits_leaderboard(
             self.id,
             count=count,
@@ -3238,7 +3439,7 @@ class UserAPI(BaseAPI):
             started_at=started_at_str,
             user_id_filter=user_id_filter
         )
-        return tuple(BitsLeaderboardEntry.from_data(item) for item in data['data'])
+        return list(BitsLeaderboardEntry(item) for item in data['data'])
 
     async def get_charity_campaign(self) -> CharityCampaign:
         """
@@ -3269,12 +3470,12 @@ class UserAPI(BaseAPI):
             If no active campaign.
         """
         data = await self._state.http.get_charity_campaign(self.id, broadcaster_id=self.id)
-        return CharityCampaign.from_data(data['data'][0])
+        return CharityCampaign(data['data'][0])
 
     def get_charity_campaign_donations(
             self,
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., CharityDonation]:
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, CharityDonation]:
         """
         Gets the charity donations for the broadcaster's campaign.
 
@@ -3286,12 +3487,12 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        limit: Optional[int]
+        limit: int | None
             The maximum number of donations to return.
 
         Returns
         -------
-        PaginatedRequest[..., CharityDonation]
+        PaginatedRequest[Any, CharityDonation]
             A paginated collection of CharityDonation objects.
 
         Raises
@@ -3313,16 +3514,15 @@ class UserAPI(BaseAPI):
             fetch_limit=limit
         )
 
-        paginated_request._data_transform = lambda data: tuple(
-            CharityDonation.from_data(item) for item in data['data']
-        )
-        return paginated_request
+        return paginated_request.transform(lambda data: list(
+            CharityDonation(item) for item in data['data']
+        ))
 
     def get_chatters(
             self,
-            broadcaster_id: Optional[str] = None,
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., Chatter]:
+            broadcaster_id: str = MISSING,
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, Chatter]:
         """
         Gets the list of chatters in the broadcaster's chat room.
 
@@ -3334,14 +3534,14 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        broadcaster_id: Optional[str]
+        broadcaster_id: str, Optional
             The ID of the broadcaster.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of chatters to return.
 
         Returns
         -------
-        PaginatedRequest[..., Chatter]
+        PaginatedRequest[Any, Chatter]
             A paginated collection of Chatter objects.
 
         Raises
@@ -3361,12 +3561,11 @@ class UserAPI(BaseAPI):
             moderator_id=self.id,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(Chatter.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(Chatter(item) for item in data['data']))
 
     async def update_chat_settings(self,
                                    settings: Dict[str, Any],
-                                   broadcaster_id: Optional[str] = None
+                                   broadcaster_id: str = MISSING
                                    ) -> ChatSettings:
         """
         Updates the channel's chat settings.
@@ -3379,7 +3578,7 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        broadcaster_id: Optional[str]
+        broadcaster_id: str, Optional
             The ID of the broadcaster.
         settings: Dict[str, Any]
             The settings to update.
@@ -3406,11 +3605,11 @@ class UserAPI(BaseAPI):
             moderator_id=self.id,
             settings=settings
         )
-        return ChatSettings.from_data(data['data'][0])
+        return ChatSettings(data['data'][0])
 
     async def send_chat_announcement(self,
                                      message: str,
-                                     broadcaster_id: Optional[str] = None,
+                                     broadcaster_id: str = MISSING,
                                      color: Literal['blue', 'green', 'orange', 'purple', 'primary'] = 'primary',
                                      ) -> None:
         """
@@ -3424,7 +3623,7 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        broadcaster_id: Optional[str]
+        broadcaster_id: str, Optional
             The ID of the broadcaster.
         message: str
             The announcement message.
@@ -3444,7 +3643,7 @@ class UserAPI(BaseAPI):
         """
         await self._state.http.send_chat_announcement(
             self.id,
-            broadcaster_id= broadcaster_id or self.id,
+            broadcaster_id=broadcaster_id or self.id,
             moderator_id=self.id,
             message=message,
             color=color
@@ -3452,7 +3651,7 @@ class UserAPI(BaseAPI):
 
     async def send_shoutout(self,
                             to_broadcaster_id: str,
-                            from_broadcaster_id: Optional[str] = None,
+                            from_broadcaster_id: str = MISSING,
                             ) -> None:
         """
         Sends a shoutout to another broadcaster.
@@ -3465,7 +3664,7 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        from_broadcaster_id: Optional[str]
+        from_broadcaster_id: str, Optional
             The ID of the broadcaster sending the shoutout.
         to_broadcaster_id: str
             The ID of the broadcaster receiving the shoutout.
@@ -3515,8 +3714,8 @@ class UserAPI(BaseAPI):
         await self._state.http.update_user_chat_color(self.id, color=color)
 
     async def delete_chat_messages(self,
-                                   broadcaster_id: Optional[str] = None,
-                                   message_id: Optional[str] = None
+                                   broadcaster_id: str = MISSING,
+                                   message_id: str = MISSING
                                    ) -> None:
         """
         Deletes chat messages in the channel.
@@ -3529,10 +3728,10 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        broadcaster_id: Optional[str]
+        broadcaster_id: str, Optional
             The ID of the broadcaster.
-        message_id: Optional[str]
-            The ID of the message to delete. If None, deletes all.
+        message_id: str, Optional
+            The ID of the message to delete. If MISSING, deletes all.
 
         Raises
         ------
@@ -3556,8 +3755,8 @@ class UserAPI(BaseAPI):
     async def warn_chat_user(self,
                              user_id: str,
                              reason: str,
-                             broadcaster_id: Optional[str] = None
-                             ) -> WarnReason:
+                             broadcaster_id: str = MISSING
+                             ) -> ChatUserWarning:
         """
         Warns a user in chat.
 
@@ -3569,7 +3768,7 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        broadcaster_id: Optional[str]
+        broadcaster_id: str, Optional
             The ID of the broadcaster.
         user_id: str
             The ID of the user to warn.
@@ -3578,7 +3777,7 @@ class UserAPI(BaseAPI):
 
         Returns
         -------
-        WarnReason
+        ChatUserWarning
             The warn status.
 
         Raises
@@ -3599,7 +3798,7 @@ class UserAPI(BaseAPI):
             moderator_id=self.id,
             user_id_warn=user_id,
             reason=reason)
-        return WarnReason.from_data(data['data'][0])
+        return ChatUserWarning(data['data'][0])
 
     async def create_clip(self, broadcaster_id: str, has_delay: bool = False) -> CreatedClip:
         """
@@ -3635,9 +3834,9 @@ class UserAPI(BaseAPI):
             If the token user is not the broadcaster or editor.
         """
         data = await self._state.http.create_clip(self.id, broadcaster_id=broadcaster_id, has_delay=has_delay)
-        return CreatedClip.from_data(data['data'][0])
+        return CreatedClip(data['data'][0])
 
-    async def get_creator_goals(self) -> Tuple[CreatorGoal, ...]:
+    async def get_creator_goals(self) -> List[CreatorGoal]:
         """
         Gets the creator goals for the broadcaster.
 
@@ -3649,8 +3848,8 @@ class UserAPI(BaseAPI):
 
         Returns
         -------
-        Tuple[CreatorGoal, ...]
-            A tuple of CreatorGoal objects.
+        List[CreatorGoal]
+            A list of CreatorGoal objects.
 
         Raises
         ------
@@ -3664,7 +3863,7 @@ class UserAPI(BaseAPI):
             If the token user is not the broadcaster.
         """
         data = await self._state.http.get_creator_goals(self.id, broadcaster_id=self.id)
-        return tuple(CreatorGoal.from_data(item) for item in data['data'])
+        return list(CreatorGoal(item) for item in data['data'])
 
     async def get_hype_train_status(self) -> HypeTrainStatus:
         """
@@ -3693,11 +3892,11 @@ class UserAPI(BaseAPI):
             If the token user is not the broadcaster.
         """
         data = await self._state.http.get_hype_train_status(self.id, broadcaster_id=self.id)
-        return HypeTrainStatus.from_data(data['data'][0])
+        return HypeTrainStatus(data['data'][0])
 
     async def check_automod_status(self,
                                    messages: List[Dict[str, Any]],
-                                   ) -> Tuple[AutoModStatusMessage, ...]:
+                                   ) -> List[AutoModStatus]:
         """
         Checks if messages are held by AutoMod.
 
@@ -3714,7 +3913,7 @@ class UserAPI(BaseAPI):
 
         Returns
         -------
-        Tuple[AutoModStatusMessage, ...]
+        List[AutoModStatus]
             The AutoMod status for each message.
 
         Raises
@@ -3729,7 +3928,7 @@ class UserAPI(BaseAPI):
             If the token user is not a moderator for the broadcaster.
         """
         data = await self._state.http.check_automod_status(self.id, broadcaster_id=self.id, messages=messages)
-        return tuple(AutoModStatusMessage.from_data(item) for item in data['data'])
+        return list(AutoModStatus(item) for item in data['data'])
 
     async def manage_held_automod_messages(self,
                                            msg_id: str,
@@ -3764,7 +3963,7 @@ class UserAPI(BaseAPI):
         """
         await self._state.http.manage_held_automod_messages(self.id, msg_id=msg_id, action=action)
 
-    async def get_automod_settings(self, broadcaster_id: Optional[str] = None) -> AutoModSettings:
+    async def get_automod_settings(self, broadcaster_id: str = MISSING) -> AutoModSettings:
         """
         Gets the AutoMod settings for the channel.
 
@@ -3776,7 +3975,7 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        broadcaster_id: Optional[str]
+        broadcaster_id: str, Optional
             The ID of the broadcaster.
 
         Returns
@@ -3800,11 +3999,11 @@ class UserAPI(BaseAPI):
             broadcaster_id=broadcaster_id or self.id,
             moderator_id=self.id
         )
-        return AutoModSettings.from_data(data['data'][0])
+        return AutoModSettings(data['data'][0])
 
     async def update_automod_settings(self,
                                       settings: Dict[str, Any],
-                                      broadcaster_id: Optional[str] = None,
+                                      broadcaster_id: str = MISSING,
                                       ) -> AutoModSettings:
         """
         Updates the AutoMod settings for the channel.
@@ -3817,7 +4016,7 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        broadcaster_id: Optional[str]
+        broadcaster_id: str, Optional
             The ID of the broadcaster.
         settings: Dict[str, Any]
             The settings to update.
@@ -3844,14 +4043,14 @@ class UserAPI(BaseAPI):
             moderator_id=self.id,
             settings=settings
         )
-        return AutoModSettings.from_data(data['data'][0])
+        return AutoModSettings(data['data'][0])
 
     def get_banned_users(
             self,
-            broadcaster_id: Optional[str] = None,
-            user_ids: Set[str] = frozenset(),
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., BannedUser]:
+            broadcaster_id: str = MISSING,
+            user_ids: List[str] = MISSING,
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, BannedUser]:
         """
         Gets the banned users in the channel.
 
@@ -3863,16 +4062,16 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        broadcaster_id: Optional[str]
+        broadcaster_id: str, Optional
             The ID of the broadcaster.
-        user_ids: Set[str]
+        user_ids: List[str], Optional
             User IDs to filter by. Max 100.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of banned users to return.
 
         Returns
         -------
-        PaginatedRequest[..., BannedUser]
+        PaginatedRequest[Any, BannedUser]
             A paginated collection of BannedUser objects.
 
         Raises
@@ -3888,6 +4087,7 @@ class UserAPI(BaseAPI):
         Forbidden
             If the token user is not a moderator for the broadcaster.
         """
+        user_ids = user_ids or []
         if len(user_ids) > 100:
             raise ValueError("user_ids must not exceed 100 items")
         paginated_request = self._state.http.get_banned_users(
@@ -3897,17 +4097,16 @@ class UserAPI(BaseAPI):
             user_ids=user_ids,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(
-            BannedUser.from_data(item) for item in data['data']
-        )
-        return paginated_request
+        return paginated_request.transform(lambda data: list(
+            BannedUser(item) for item in data['data']
+        ))
 
     async def ban_user(self,
                        user_id: str,
-                       broadcaster_id: Optional[str] = None,
-                       duration: Optional[int] = None,
+                       broadcaster_id: str = MISSING,
+                       duration: int = MISSING,
                        reason: str = ''
-                       ) -> BannedUser:
+                       ) -> UserBan:
         """
         Bans a user in the channel.
 
@@ -3919,18 +4118,18 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        broadcaster_id: Optional[str]
+        broadcaster_id: str, Optional
             The ID of the broadcaster.
         user_id: str
             The ID of the user to ban.
-        duration: Optional[int]
+        duration: int, Optional
             The duration of the ban in seconds.
         reason: str
             The reason for the ban.
 
         Returns
         -------
-        BannedUser
+        UserBan
             The ban information.
 
         Raises
@@ -3952,9 +4151,9 @@ class UserAPI(BaseAPI):
             duration=duration,
             reason=reason
         )
-        return BannedUser.from_data(data['data'][0])
+        return UserBan(data['data'][0])
 
-    async def unban_user(self, user_id: str, broadcaster_id: Optional[str] = None) -> None:
+    async def unban_user(self, user_id: str, broadcaster_id: str = MISSING) -> None:
         """
         Unbans a user in the channel.
 
@@ -3966,7 +4165,7 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        broadcaster_id: Optional[str]
+        broadcaster_id: str, Optional
             The ID of the broadcaster.
         user_id: str
             The ID of the user to unban.
@@ -3993,11 +4192,11 @@ class UserAPI(BaseAPI):
 
     def get_unban_requests(
             self,
-            broadcaster_id: Optional[str] = None,
+            broadcaster_id: str = MISSING,
             status: Literal['pending', 'approved', 'denied', 'acknowledged', 'canceled'] = 'pending',
-            user_id: Optional[str] = None,
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., UnbanRequest]:
+            user_id: str = MISSING,
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, UnbanRequest]:
         """
         Gets unban requests for the channel.
 
@@ -4009,18 +4208,18 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        broadcaster_id: Optional[str]
+        broadcaster_id: str, Optional
             The ID of the broadcaster.
         status: Literal['pending', 'approved', 'denied', 'acknowledged', 'canceled']
             The status to filter by.
-        user_id: Optional[str]
+        user_id: str, Optional
             The user ID to filter by.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of unban requests to return.
 
         Returns
         -------
-        PaginatedRequest[..., UnbanRequest]
+        PaginatedRequest[Any, UnbanRequest]
             A paginated collection of UnbanRequest objects.
 
         Raises
@@ -4042,14 +4241,13 @@ class UserAPI(BaseAPI):
             user_id_filter=user_id,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(UnbanRequest.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(UnbanRequest(item) for item in data['data']))
 
     async def resolve_unban_request(self,
                                     unban_request_id: str,
                                     status: Literal['approved', 'denied'],
-                                    resolution_text: Optional[str] = None,
-                                    broadcaster_id: Optional[str] = None
+                                    resolution_text: str = MISSING,
+                                    broadcaster_id: str = MISSING
                                     ) -> UnbanRequest:
         """
         Resolves an unban request.
@@ -4066,9 +4264,9 @@ class UserAPI(BaseAPI):
             The ID of the unban request.
         status: Literal['approved', 'denied']
             The resolution status.
-        resolution_text: Optional[str]
+        resolution_text: str, Optional
             The resolution text.
-        broadcaster_id: Optional[str]
+        broadcaster_id: str, Optional
             The ID of the broadcaster.
 
         Returns
@@ -4097,13 +4295,13 @@ class UserAPI(BaseAPI):
             status=status,
             resolution_text=resolution_text
         )
-        return UnbanRequest.from_data(data['data'][0])
+        return UnbanRequest(data['data'][0])
 
     def get_blocked_terms(
             self,
-            broadcaster_id: Optional[str] = None,
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., BlockedTerm]:
+            broadcaster_id: str = MISSING,
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, BlockedTerm]:
         """
         Gets the blocked terms in the channel.
 
@@ -4115,14 +4313,14 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        broadcaster_id: Optional[str]
+        broadcaster_id: str, Optional
             The ID of the broadcaster.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of blocked terms to return.
 
         Returns
         -------
-        PaginatedRequest[..., BlockedTerm]
+        PaginatedRequest[Any, BlockedTerm]
             A paginated collection of BlockedTerm objects.
 
         Raises
@@ -4142,10 +4340,9 @@ class UserAPI(BaseAPI):
             moderator_id=self.id,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(BlockedTerm.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(BlockedTerm(item) for item in data['data']))
 
-    async def add_blocked_term(self, text: str, broadcaster_id: Optional[str] = None) -> BlockedTerm:
+    async def add_blocked_term(self, text: str, broadcaster_id: str = MISSING) -> BlockedTerm:
         """
         Adds a blocked term to the channel.
 
@@ -4159,7 +4356,7 @@ class UserAPI(BaseAPI):
         ----------
         text: str
             The term to block.
-        broadcaster_id: Optional[str]
+        broadcaster_id: str, Optional
             The ID of the broadcaster.
        
         Returns
@@ -4183,9 +4380,9 @@ class UserAPI(BaseAPI):
                                                        moderator_id=self.id,
                                                        text=text
                                                        )
-        return BlockedTerm.from_data(data['data'][0])
+        return BlockedTerm(data['data'][0])
 
-    async def remove_blocked_term(self, term_id: str, broadcaster_id: Optional[str] = None) -> None:
+    async def remove_blocked_term(self, term_id: str, broadcaster_id: str = MISSING) -> None:
         """
         Removes a blocked term from the channel.
 
@@ -4199,7 +4396,7 @@ class UserAPI(BaseAPI):
         ----------
         term_id: str
             The ID of the term to remove.
-        broadcaster_id: Optional[str]
+        broadcaster_id: str, Optional
             The ID of the broadcaster.
         
 
@@ -4224,9 +4421,9 @@ class UserAPI(BaseAPI):
         )
 
     def get_moderators(self,
-                       user_ids: Set[str] = frozenset(),
-                       limit: Optional[int] = 100
-                       ) -> PaginatedRequest[..., Moderator]:
+                       user_ids: List[str] = MISSING,
+                       limit: int | None = 100
+                       ) -> PaginatedRequest[Any, Moderator]:
         """
         Gets the moderators in the channel.
 
@@ -4238,14 +4435,14 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        user_ids: Set[str]
+        user_ids: List[str], Optional
             User IDs to filter by. Max 100.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of moderators to return.
 
         Returns
         -------
-        PaginatedRequest[..., Moderator]
+        PaginatedRequest[Any, Moderator]
             A paginated collection of Moderator objects.
 
         Raises
@@ -4261,6 +4458,7 @@ class UserAPI(BaseAPI):
         Forbidden
             If the token user is not the broadcaster or moderator.
         """
+        user_ids = user_ids or []
         if len(user_ids) > 100:
             raise ValueError("user_ids must not exceed 100 items")
         paginated_request = self._state.http.get_moderators(
@@ -4269,8 +4467,7 @@ class UserAPI(BaseAPI):
             user_ids=user_ids,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(Moderator.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(Moderator(item) for item in data['data']))
 
     async def add_channel_moderator(self, user_id: str) -> None:
         """
@@ -4335,9 +4532,9 @@ class UserAPI(BaseAPI):
         await self._state.http.remove_channel_moderator(self.id, broadcaster_id=self.id, user_id_mod=user_id)
 
     def get_vips(self,
-                 user_ids: Set[str] = frozenset(),
-                 limit: Optional[int] = 100
-                 ) -> PaginatedRequest[..., ChannelVIP]:
+                 user_ids: List[str] = MISSING,
+                 limit: int | None = 100
+                 ) -> PaginatedRequest[Any, ChannelVIP]:
         """
         Gets the VIPs in the channel.
 
@@ -4349,14 +4546,14 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        user_ids: Set[str]
+        user_ids: List[str], Optional
             User IDs to filter by. Max 100.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of VIPs to return.
 
         Returns
         -------
-        PaginatedRequest[..., ChannelVIP]
+        PaginatedRequest[Any, ChannelVIP]
             A paginated collection of ChannelVIP objects.
 
         Raises
@@ -4372,6 +4569,7 @@ class UserAPI(BaseAPI):
         Forbidden
             If the token user is not the broadcaster or moderator.
         """
+        user_ids = user_ids or []
         if len(user_ids) > 100:
             raise ValueError("user_ids must not exceed 100 items")
 
@@ -4381,8 +4579,7 @@ class UserAPI(BaseAPI):
             user_ids=user_ids,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(ChannelVIP.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(ChannelVIP(item) for item in data['data']))
 
     async def add_channel_vip(self, user_id: str) -> None:
         """
@@ -4443,7 +4640,7 @@ class UserAPI(BaseAPI):
 
     async def update_shield_mode_status(self,
                                         is_active: bool,
-                                        broadcaster_id: Optional[str] = None
+                                        broadcaster_id: str = MISSING
                                         ) -> ShieldModeStatus:
         """
         Updates the Shield Mode status for the channel.
@@ -4458,7 +4655,7 @@ class UserAPI(BaseAPI):
         ----------
         is_active: bool
             Whether to activate Shield Mode.
-        broadcaster_id: Optional[str]
+        broadcaster_id: str, Optional
             The ID of the broadcaster.
 
         Returns
@@ -4483,9 +4680,9 @@ class UserAPI(BaseAPI):
             moderator_id=self.id,
             is_active=is_active
         )
-        return ShieldModeStatus.from_data(data['data'][0])
+        return ShieldModeStatus(data['data'][0])
 
-    async def get_shield_mode_status(self, broadcaster_id: Optional[str] = None) -> ShieldModeStatus:
+    async def get_shield_mode_status(self, broadcaster_id: str = MISSING) -> ShieldModeStatus:
         """
         Gets the Shield Mode status for the channel.
 
@@ -4497,7 +4694,7 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        broadcaster_id: Optional[str]
+        broadcaster_id: str, Optional
             The ID of the broadcaster.
 
         Returns
@@ -4521,13 +4718,13 @@ class UserAPI(BaseAPI):
             broadcaster_id=broadcaster_id or self.id,
             moderator_id=self.id
         )
-        return ShieldModeStatus.from_data(data['data'][0])
+        return ShieldModeStatus(data['data'][0])
 
     def get_polls(
             self,
-            poll_ids: Set[str] = frozenset(),
-            limit: Optional[int] = 20
-    ) -> PaginatedRequest[..., Poll]:
+            poll_ids: List[str] = MISSING,
+            limit: int | None = 20
+    ) -> PaginatedRequest[Any, Poll]:
         """
         Gets polls for the broadcaster.
 
@@ -4539,14 +4736,14 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        poll_ids: Set[str]
+        poll_ids: List[str], Optional
             Poll IDs to filter by. Max 5.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of polls to return.
 
         Returns
         -------
-        PaginatedRequest[..., Poll]
+        PaginatedRequest[Any, Poll]
             A paginated collection of Poll objects.
 
         Raises
@@ -4562,6 +4759,7 @@ class UserAPI(BaseAPI):
         Forbidden
             If the token user is not the broadcaster or moderator.
         """
+        poll_ids = poll_ids or []
         if len(poll_ids) > 5:
             raise ValueError("poll_ids must not exceed 5 items")
         paginated_request = self._state.http.get_polls(
@@ -4570,8 +4768,7 @@ class UserAPI(BaseAPI):
             poll_ids=poll_ids,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(Poll.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(Poll(item) for item in data['data']))
 
     async def create_poll(self,
                           title: str,
@@ -4635,7 +4832,7 @@ class UserAPI(BaseAPI):
             channel_points_voting_enabled=channel_points_voting_enabled,
             channel_points_per_vote=channel_points_per_vote
         )
-        return Poll.from_data(data['data'][0])
+        return Poll(data['data'][0])
 
     async def end_poll(self,
                        poll_id: str,
@@ -4681,13 +4878,13 @@ class UserAPI(BaseAPI):
             poll_id=poll_id,
             status=status
         )
-        return Poll.from_data(data['data'][0])
+        return Poll(data['data'][0])
 
     def get_predictions(
             self,
-            prediction_ids: Set[str] = frozenset(),
-            limit: Optional[int] = 20
-    ) -> PaginatedRequest[..., Prediction]:
+            prediction_ids: List[str] = MISSING,
+            limit: int | None = 20
+    ) -> PaginatedRequest[Any, Prediction]:
         """
         Gets predictions for the broadcaster.
 
@@ -4699,14 +4896,14 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        prediction_ids: Set[str]
+        prediction_ids: List[str], Optional
             Prediction IDs to filter by. Max 5.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of predictions to return.
 
         Returns
         -------
-        PaginatedRequest[..., Prediction]
+        PaginatedRequest[Any, Prediction]
             A paginated collection of Prediction objects.
 
         Raises
@@ -4722,6 +4919,7 @@ class UserAPI(BaseAPI):
         Forbidden
             If the token user is not the broadcaster or moderator.
         """
+        prediction_ids = prediction_ids or []
         if len(prediction_ids) > 5:
             raise ValueError("prediction_ids must not exceed 5 items")
         paginated_request = self._state.http.get_predictions(
@@ -4730,8 +4928,7 @@ class UserAPI(BaseAPI):
             prediction_ids=prediction_ids,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(Prediction.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(Prediction(item) for item in data['data']))
 
     async def create_prediction(self,
                                 title: str,
@@ -4779,12 +4976,12 @@ class UserAPI(BaseAPI):
             outcomes=outcomes,
             duration=duration
         )
-        return Prediction.from_data(data['data'][0])
+        return Prediction(data['data'][0])
 
     async def end_prediction(self,
                              prediction_id: str,
                              status: Literal['RESOLVED', 'CANCELED'],
-                             winning_outcome_id: Optional[str] = None
+                             winning_outcome_id: str = MISSING
                              ) -> Prediction:
         """
         Ends a prediction.
@@ -4801,7 +4998,7 @@ class UserAPI(BaseAPI):
             The ID of the prediction.
         status: Literal['RESOLVED', 'CANCELED']
             The status to set.
-        winning_outcome_id: Optional[str]
+        winning_outcome_id: str, Optional
             The ID of the winning outcome if resolved.
 
         Returns
@@ -4829,9 +5026,9 @@ class UserAPI(BaseAPI):
             status=status,
             winning_outcome_id=winning_outcome_id
         )
-        return Prediction.from_data(data['data'][0])
+        return Prediction(data['data'][0])
 
-    async def start_raid(self,to_broadcaster_id: str) -> Raid:
+    async def start_raid(self, to_broadcaster_id: str) -> Raid:
         """
         Starts a raid to another channel.
 
@@ -4867,7 +5064,7 @@ class UserAPI(BaseAPI):
             from_broadcaster_id=self.id,
             to_broadcaster_id=to_broadcaster_id
         )
-        return Raid.from_data(data['data'][0])
+        return Raid(data['data'][0])
 
     async def cancel_raid(self) -> None:
         """
@@ -4896,9 +5093,9 @@ class UserAPI(BaseAPI):
 
     async def update_channel_stream_schedule(self,
                                              is_vacation_enabled: bool,
-                                             vacation_start_time: Optional[datetime] = None,
-                                             vacation_end_time: Optional[datetime] = None,
-                                             timezone: Optional[str] = None
+                                             vacation_start_time: datetime = MISSING,
+                                             vacation_end_time: datetime = MISSING,
+                                             timezone: str = MISSING
                                              ) -> None:
         """
         Updates the channel's stream schedule.
@@ -4913,11 +5110,11 @@ class UserAPI(BaseAPI):
         ----------
         is_vacation_enabled: bool
             Whether vacation is enabled.
-        vacation_start_time: Optional[datetime]
+        vacation_start_time: datetime, Optional
             Vacation start time.
-        vacation_end_time: Optional[datetime]
+        vacation_end_time: datetime, Optional
             Vacation end time.
-        timezone: Optional[str]
+        timezone: str, Optional
             The timezone.
 
         Raises
@@ -4931,13 +5128,9 @@ class UserAPI(BaseAPI):
         Forbidden
             If the token user is not the broadcaster.
         """
-        vacation_start_time_str = to_rfc3339_string(
-            normalize_timezone(vacation_start_time)
-        ) if vacation_start_time else None
+        vacation_start_time_str = to_rfc3339_string(vacation_start_time) if vacation_start_time else MISSING
 
-        vacation_end_time_str = to_rfc3339_string(
-            normalize_timezone(vacation_end_time)
-        ) if vacation_end_time else None
+        vacation_end_time_str = to_rfc3339_string(vacation_end_time) if vacation_end_time else MISSING
 
         await self._state.http.update_channel_stream_schedule(
             self.id,
@@ -4952,10 +5145,10 @@ class UserAPI(BaseAPI):
                                                      start_time: datetime,
                                                      timezone: str,
                                                      is_recurring: bool,
-                                                     duration: Optional[int] = None,
-                                                     category_id: Optional[str] = None,
-                                                     title: Optional[str] = None
-                                                     ) -> ChannelStreamSchedule:
+                                                     duration: int = MISSING,
+                                                     category_id: str = MISSING,
+                                                     title: str = MISSING
+                                                     ) -> ChannelSchedule:
         """
         Creates a stream schedule segment.
 
@@ -4973,16 +5166,16 @@ class UserAPI(BaseAPI):
             The timezone.
         is_recurring: bool
             Whether the segment is recurring.
-        duration: Optional[int]
+        duration: int, Optional
             The duration.
-        category_id: Optional[str]
+        category_id: str, Optional
             The category ID.
-        title: Optional[str]
+        title: str, Optional
             The title.
 
         Returns
         -------
-        ChannelStreamSchedule
+        ChannelSchedule
             The updated schedule.
 
         Raises
@@ -4996,7 +5189,7 @@ class UserAPI(BaseAPI):
         Forbidden
             If the token user is not the broadcaster.
         """
-        start_time_str = to_rfc3339_string(normalize_timezone(start_time))
+        start_time_str = to_rfc3339_string(start_time)
         data = await self._state.http.create_channel_stream_schedule_segment(
             self.id,
             broadcaster_id=self.id,
@@ -5007,17 +5200,17 @@ class UserAPI(BaseAPI):
             category_id=category_id,
             title=title
         )
-        return ChannelStreamSchedule.from_data(data['data'])
+        return ChannelSchedule(data['data'])
 
     async def update_channel_stream_schedule_segment(self,
                                                      segment_id: str,
-                                                     start_time: Optional[datetime] = None,
-                                                     duration: Optional[int] = None,
-                                                     category_id: Optional[str] = None,
-                                                     is_canceled: Optional[bool] = None,
-                                                     timezone: Optional[str] = None,
-                                                     title: Optional[str] = None
-                                                     ) -> ChannelStreamSchedule:
+                                                     start_time: datetime = MISSING,
+                                                     duration: int = MISSING,
+                                                     category_id: str = MISSING,
+                                                     is_canceled: bool = MISSING,
+                                                     timezone: str = MISSING,
+                                                     title: str = MISSING
+                                                     ) -> ChannelSchedule:
         """
         Updates a stream schedule segment.
 
@@ -5031,21 +5224,21 @@ class UserAPI(BaseAPI):
         ----------
         segment_id: str
             The ID of the segment.
-        start_time: Optional[datetime]
+        start_time: datetime, Optional
             The new start time.
-        duration: Optional[int]
+        duration: int, Optional
             The new duration.
-        category_id: Optional[str]
+        category_id: str, Optional
             The new category ID.
-        is_canceled: Optional[bool]
+        is_canceled: bool, Optional
             Whether to cancel the segment.
-        timezone: Optional[str]
+        timezone: str, Optional
             The new timezone.
-        title: Optional[str]
+        title: str, Optional
             The new title.
         Returns
         -------
-        ChannelStreamSchedule
+        ChannelSchedule
             The updated schedule.
 
         Raises
@@ -5061,7 +5254,7 @@ class UserAPI(BaseAPI):
         NotFound
             If the segment was not found.
         """
-        start_time_str = to_rfc3339_string(normalize_timezone(start_time)) if start_time else None
+        start_time_str = to_rfc3339_string(start_time) if start_time else MISSING
         data = await self._state.http.update_channel_stream_schedule_segment(
             self.id,
             broadcaster_id=self.id,
@@ -5073,7 +5266,7 @@ class UserAPI(BaseAPI):
             timezone=timezone,
             title=title
         )
-        return ChannelStreamSchedule.from_data(data['data'])
+        return ChannelSchedule(data['data'])
 
     async def delete_channel_stream_schedule_segment(self, segment_id: str) -> None:
         """
@@ -5110,8 +5303,8 @@ class UserAPI(BaseAPI):
         )
 
     async def create_stream_marker(self,
-                                   user_id: Optional[str] = None,
-                                   description: Optional[str] = None
+                                   user_id: str = MISSING,
+                                   description: str = MISSING
                                    ) -> StreamMarker:
         """
         Creates a stream marker.
@@ -5124,9 +5317,9 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        user_id: Optional[str]
+        user_id: str, Optional
             The ID of the broadcaster.
-        description: Optional[str]
+        description: str, Optional
             The description of the marker.
 
         Returns
@@ -5147,17 +5340,17 @@ class UserAPI(BaseAPI):
         """
         data = await self._state.http.create_stream_marker(
             self.id,
-            user_id_create= user_id or self.id,
+            user_id_create=user_id or self.id,
             description=description
         )
-        return StreamMarker.from_data(data['data'][0])
+        return StreamMarker(data['data'][0])
 
     def get_stream_markers(
             self,
-            user_id: Optional[str] = None,
-            video_id: Optional[str] = None,
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., StreamMarker]:
+            user_id: str = MISSING,
+            video_id: str = MISSING,
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, StreamMarkers]:
         """
         Gets stream markers.
 
@@ -5169,16 +5362,16 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        user_id: Optional[str]
+        user_id: str, Optional
             The ID of the broadcaster.
-        video_id: Optional[str]
+        video_id: str, Optional
             The ID of the video.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of markers to return.
 
         Returns
         -------
-        PaginatedRequest[..., StreamMarker]
+        PaginatedRequest[Any, StreamMarker]
             A paginated collection of StreamMarker objects.
 
         Raises
@@ -5198,14 +5391,13 @@ class UserAPI(BaseAPI):
             video_id=video_id,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(StreamMarker.from_data(item) for item in data['data'])
-        return paginated_request
+        return paginated_request.transform(lambda data: list(StreamMarkers(item) for item in data['data']))
 
     def get_broadcaster_subscriptions(
             self,
-            user_ids: Set[str] = frozenset(),
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., UserSubscription]:
+            user_ids: List[str] = MISSING,
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, BroadcasterSubscription]:
         """
         Gets subscribers to the broadcaster.
 
@@ -5217,14 +5409,14 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        user_ids: Set[str]
+        user_ids: List[str], Optional
             User IDs to filter by. Max 100.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of subscriptions to return.
 
         Returns
         -------
-        PaginatedRequest[..., UserSubscription]
+        PaginatedRequest[Any, UserSubscription]
             A paginated collection of UserSubscription objects.
 
         Raises
@@ -5240,6 +5432,7 @@ class UserAPI(BaseAPI):
         Forbidden
             If the token user is not the broadcaster.
         """
+        user_ids = user_ids or []
         if len(user_ids) > 100:
             raise ValueError("user_ids must not exceed 100 items")
         paginated_request = self._state.http.get_broadcaster_subscriptions(
@@ -5248,10 +5441,9 @@ class UserAPI(BaseAPI):
             user_ids=user_ids,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(
-            UserSubscription.from_data(item) for item in data['data']
-        )
-        return paginated_request
+        return paginated_request.transform(lambda data: list(
+            BroadcasterSubscription(item) for item in data['data']
+        ))
 
     async def check_user_subscription(self, broadcaster_id: str) -> UserSubscription:
         """
@@ -5291,9 +5483,9 @@ class UserAPI(BaseAPI):
             broadcaster_id=broadcaster_id,
             user_id_check=self.id
         )
-        return UserSubscription.from_data(data['data'][0])
+        return UserSubscription(data['data'][0])
 
-    async def update_user(self, description: Optional[str] = None) -> UserInfo:
+    async def update_user(self, description: str = MISSING) -> UserInfo:
         """
         Updates the user's information.
 
@@ -5305,7 +5497,7 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        description: Optional[str]
+        description: str, Optional
             The new description.
 
         Returns
@@ -5323,12 +5515,12 @@ class UserAPI(BaseAPI):
             If token invalid.
         """
         data = await self._state.http.update_user(self.id, description=description)
-        return UserInfo.from_data(data['data'][0])
+        return UserInfo(data['data'][0])
 
     def get_user_block_list(
             self,
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., UserIdentity]:
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, User]:
         """
         Gets the user's block list.
 
@@ -5340,13 +5532,13 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        limit: Optional[int]
+        limit: int | None
             The maximum number of blocked users to return.
 
         Returns
         -------
-        PaginatedRequest[..., UserIdentity]
-            A paginated collection of UserIdentity objects.
+        PaginatedRequest[Any, User]
+            A paginated collection of User objects.
 
         Raises
         ------
@@ -5362,15 +5554,15 @@ class UserAPI(BaseAPI):
             broadcaster_id=self.id,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(
-            UserIdentity(item['user_id'], item['user_login'], item['user_name']) for item in data['data']
-        )
-        return paginated_request
+        return paginated_request.transform(lambda data: list(
+            User({'id': item['user_id'], 'login': item['user_login'], 'name': item['display_name']}) for item in
+            data['data']
+        ))
 
     async def block_user(self,
                          target_user_id: str,
-                         source_context: Optional[Literal['chat', 'whisper']] = None,
-                         reason: Optional[Literal['spam', 'harassment', 'other']] = None
+                         source_context: Literal['chat', 'whisper'] = MISSING,
+                         reason: Literal['spam', 'harassment', 'other'] = MISSING
                          ) -> None:
         """
         Blocks a user.
@@ -5385,9 +5577,9 @@ class UserAPI(BaseAPI):
         ----------
         target_user_id: str
             The ID of the user to block.
-        source_context: Optional[Literal['chat', 'whisper']]
+        source_context: Literal['chat', 'whisper'], Optional
             The source context.
-        reason: Optional[Literal['spam', 'harassment', 'other']]
+        reason: Literal['spam', 'harassment', 'other'], Optional
             The reason.
 
         Raises
@@ -5434,7 +5626,7 @@ class UserAPI(BaseAPI):
         """
         await self._state.http.unblock_user(self.id, target_user_id=target_user_id)
 
-    async def get_user_extensions(self) -> Tuple[UserExtension, ...]:
+    async def get_user_extensions(self) -> List[UserExtension]:
         """
         Gets the user's installed extensions.
 
@@ -5446,8 +5638,8 @@ class UserAPI(BaseAPI):
 
         Returns
         -------
-        Tuple[UserExtension, ...]
-            A tuple of UserExtension objects.
+        List[UserExtension]
+            A list of UserExtension objects.
 
         Raises
         ------
@@ -5457,9 +5649,9 @@ class UserAPI(BaseAPI):
             If token invalid.
         """
         data = await self._state.http.get_user_extensions(self.id)
-        return tuple(UserExtension.from_data(item) for item in data['data'])
+        return list(UserExtension(item) for item in data['data'])
 
-    async def get_user_active_extensions(self) -> ActiveUserExtension:
+    async def get_user_active_extensions(self) -> UserActiveExtensions:
         """
         Gets the user's active extensions.
 
@@ -5471,7 +5663,7 @@ class UserAPI(BaseAPI):
 
         Returns
         -------
-        ActiveUserExtension
+        UserActiveExtensions
             The active extensions.
 
         Raises
@@ -5484,9 +5676,9 @@ class UserAPI(BaseAPI):
             If token invalid.
         """
         data = await self._state.http.get_user_active_extensions(self.id, user_id_ext=self.id)
-        return ActiveUserExtension.from_data(data['data'])
+        return UserActiveExtensions(data['data'])
 
-    async def update_user_extensions(self, data: Dict[str, Any]) -> UserActiveExtensionUpdate:
+    async def update_user_extensions(self, data: Dict[str, Any]) -> UserActiveExtensions:
         """
         Updates the user's active extensions.
 
@@ -5503,7 +5695,7 @@ class UserAPI(BaseAPI):
 
         Returns
         -------
-        UserActiveExtensionUpdate
+        UserActiveExtensions
             The updated active extensions.
 
         Raises
@@ -5516,16 +5708,16 @@ class UserAPI(BaseAPI):
             If token invalid.
         """
         data = await self._state.http.update_user_extensions(self.id, data=data)
-        return UserActiveExtensionUpdate.from_data(data['data'])
+        return UserActiveExtensions(data['data'])
 
     async def modify_channel_information(self,
-                                         game_id: Optional[str] = None,
-                                         language: Optional[str] = None,
-                                         title: Optional[str] = None,
-                                         delay: Optional[int] = None,
-                                         tags: Optional[List[str]] = None,
-                                         content_classification_labels: Optional[Set[str]] = None,
-                                         is_branded_content: Optional[bool] = None
+                                         game_id: str = MISSING,
+                                         language: str = MISSING,
+                                         title: str = MISSING,
+                                         delay: int = MISSING,
+                                         tags: List[str] = MISSING,
+                                         content_classification_labels: List[str] = MISSING,
+                                         is_branded_content: bool = MISSING
                                          ) -> None:
         """
         Modifies channel information for users.
@@ -5538,19 +5730,19 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        game_id: Optional[str]
+        game_id: str, Optional
             The current game ID being played on the channel.
-        language: Optional[str]
+        language: str, Optional
             The language of the stream.
-        title: Optional[str]
+        title: str, Optional
             The title of the stream.
-        delay: Optional[int]
+        delay: int, Optional
             Stream delay in seconds.
-        tags: Optional[List[str]]
+        tags: List[str], Optional
             List of labels to tag the stream.
-        content_classification_labels: Optional[List[str]]
+        content_classification_labels: List[str], Optional
             List of CCL IDs.
-        is_branded_content: Optional[bool]
+        is_branded_content: bool, Optional
             Indicates if the stream is branded content.
 
         Raises
@@ -5576,7 +5768,7 @@ class UserAPI(BaseAPI):
             is_branded_content=is_branded_content,
         )
 
-    async def get_channel_editors(self) -> Tuple[ChannelEditor, ...]:
+    async def get_channel_editors(self) -> List[ChannelEditor]:
         """
         Gets the channel editors for the broadcaster.
 
@@ -5588,8 +5780,8 @@ class UserAPI(BaseAPI):
 
         Returns
         -------
-        Tuple[ChannelEditor, ...]
-            A tuple of ChannelEditor objects.
+        List[ChannelEditor]
+            A list of ChannelEditor objects.
 
         Raises
         ------
@@ -5603,13 +5795,13 @@ class UserAPI(BaseAPI):
             If the token user is not the broadcaster.
         """
         data = await self._state.http.get_channel_editors(self.id, broadcaster_id=self.id)
-        return tuple(ChannelEditor.from_data(item) for item in data['data'])
+        return list(ChannelEditor(item) for item in data['data'])
 
     def get_followed_channels(
             self,
-            broadcaster_id: Optional[str] = None,
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., FollowedChannel]:
+            broadcaster_id: str = MISSING,
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, FollowedChannel]:
         """
         Gets the channels followed by the user.
 
@@ -5621,14 +5813,14 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        broadcaster_id: Optional[str]
+        broadcaster_id: str, Optional
             The ID of the broadcaster to check if followed.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of followed channels to return.
 
         Returns
         -------
-        PaginatedRequest[..., FollowedChannel]
+        PaginatedRequest[Any, FollowedChannel]
             A paginated collection of FollowedChannel objects.
 
         Raises
@@ -5646,16 +5838,15 @@ class UserAPI(BaseAPI):
             broadcaster_id=broadcaster_id,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(
-            FollowedChannel.from_data(item) for item in data['data']
-        )
-        return paginated_request
+        return paginated_request.transform(lambda data: list(
+            FollowedChannel(item) for item in data['data']
+        ))
 
     def get_channel_followers(
             self,
-            user_id: Optional[str] = None,
-            limit: Optional[int] = 100
-    ) -> PaginatedRequest[..., ChannelFollower]:
+            user_id: str = MISSING,
+            limit: int | None = 100
+    ) -> PaginatedRequest[Any, ChannelFollower]:
         """
         Gets the followers of the channel.
 
@@ -5667,14 +5858,14 @@ class UserAPI(BaseAPI):
 
         Parameters
         ----------
-        user_id: Optional[str]
+        user_id: str, Optional
             The ID of the user to check if following.
-        limit: Optional[int]
+        limit: int | None
             The maximum number of followers to return.
 
         Returns
         -------
-        PaginatedRequest[..., ChannelFollower]
+        PaginatedRequest[Any, ChannelFollower]
             A paginated collection of ChannelFollower objects.
 
         Raises
@@ -5694,10 +5885,9 @@ class UserAPI(BaseAPI):
             user_id_check=user_id,
             fetch_limit=limit
         )
-        paginated_request._data_transform = lambda data: tuple(
-            ChannelFollower.from_data(item) for item in data['data']
-        )
-        return paginated_request
+        return paginated_request.transform(lambda data: list(
+            ChannelFollower(item) for item in data['data']
+        ))
 
     async def get_stream_key(self) -> StreamKey:
         """
@@ -5726,4 +5916,454 @@ class UserAPI(BaseAPI):
             If the token user is not the broadcaster.
         """
         data = await self._state.http.get_stream_key(self.id, broadcaster_id=self.id)
-        return StreamKey.from_data(data['data'][0])
+        return StreamKey(data['data'][0])
+
+    async def get_custom_rewards(
+            self,
+            reward_ids: List[str] = MISSING,
+            only_manageable_rewards: bool = MISSING
+    ) -> List[CustomReward]:
+        """
+        Gets a list of custom rewards that the broadcaster created.
+
+        Token and Authorization Requirements::
+
+        | Token Type  | Required Scopes                                        | Authorization Requirements      |
+        |-------------|--------------------------------------------------------|---------------------------------|
+        | User Access | channel:read:redemptions or channel:manage:redemptions | Token holder is the broadcaster |
+
+        Parameters
+        ----------
+        reward_ids: List[str], Optional
+            IDs that identify the rewards to get. You may specify a maximum of 50 IDs.
+            Duplicate IDs are ignored and only rewards that were found are returned.
+        only_manageable_rewards: bool, Optional
+            Whether to return only the rewards that the app may manage (the app is
+            identified by the Client-Id header). If MISSING, the Twitch default of
+            ``False`` is used.
+
+        Returns
+        -------
+        List[CustomReward]
+            A list of CustomReward objects in ascending order by ID. The list is
+            empty if the broadcaster hasn't created custom rewards.
+
+        Raises
+        ------
+        ValueError
+            If reward_ids contains more than 50 items.
+        TokenError
+            If missing a valid user access token with the required scope.
+        BadRequest
+            If broadcaster_id is missing or too many reward IDs were specified.
+        Unauthorized
+            If the token is invalid or does not match the broadcaster.
+        Forbidden
+            If the broadcaster is not a partner or affiliate.
+        NotFound
+            If none of the specified reward IDs were found.
+        """
+        reward_ids = reward_ids or []
+        if len(reward_ids) > 50:
+            raise ValueError("reward_ids must not exceed 50 items")
+
+        data = await self._state.http.get_custom_rewards(
+            self.id,
+            broadcaster_id=self.id,
+            reward_ids=reward_ids,
+            only_manageable_rewards=only_manageable_rewards
+        )
+        return list(CustomReward(reward) for reward in data['data'])
+
+    async def create_custom_reward(
+            self,
+            title: str,
+            cost: int,
+            prompt: str = MISSING,
+            is_enabled: bool = MISSING,
+            background_color: str = MISSING,
+            is_user_input_required: bool = MISSING,
+            is_max_per_stream_enabled: bool = MISSING,
+            max_per_stream: int = MISSING,
+            is_max_per_user_per_stream_enabled: bool = MISSING,
+            max_per_user_per_stream: int = MISSING,
+            is_global_cooldown_enabled: bool = MISSING,
+            global_cooldown_seconds: int = MISSING,
+            should_redemptions_skip_request_queue: bool = MISSING
+    ) -> CustomReward:
+        """
+        Creates a custom reward in the broadcaster's channel.
+
+        Token and Authorization Requirements::
+
+        | Token Type  | Required Scopes             | Authorization Requirements      |
+        |-------------|-----------------------------|---------------------------------|
+        | User Access | channel:manage:redemptions  | Token holder is the broadcaster |
+
+        Parameters
+        ----------
+        title: str
+            The custom reward's title. Maximum of 45 characters and must be unique
+            (case-insensitive) among all the broadcaster's custom rewards.
+        cost: int
+            The cost of the reward, in Channel Points. Minimum 1, maximum 1,000,000,000.
+        prompt: str, Optional
+            The prompt shown to the viewer when they redeem the reward. Specify a
+            prompt if ``is_user_input_required`` is ``True``.
+        is_enabled: bool, Optional
+            Whether the reward is enabled. Viewers see only enabled rewards.
+            If MISSING, the Twitch default of ``True`` is used.
+        background_color: str, Optional
+            The background color in hex format (for example, ``'#9147FF'``). If
+            omitted, the reward gets a randomly chosen color.
+        is_user_input_required: bool, Optional
+            Whether the user must enter information when redeeming the reward.
+            If MISSING, the Twitch default of ``False`` is used.
+        is_max_per_stream_enabled: bool, Optional
+            Whether to limit redemptions per live stream. If MISSING, the Twitch
+            default of ``False`` is used.
+        max_per_stream: int, Optional
+            Maximum redemptions allowed per live stream. Applied only if
+            ``is_max_per_stream_enabled`` is ``True``. Minimum 1.
+        is_max_per_user_per_stream_enabled: bool, Optional
+            Whether to limit redemptions per user per live stream. If MISSING, the
+            Twitch default of ``False`` is used.
+        max_per_user_per_stream: int, Optional
+            Maximum redemptions allowed per user per live stream. Applied only if
+            ``is_max_per_user_per_stream_enabled`` is ``True``. Minimum 1.
+        is_global_cooldown_enabled: bool, Optional
+            Whether to apply a cooldown period between redemptions. If MISSING, the
+            Twitch default of ``False`` is used.
+        global_cooldown_seconds: int, Optional
+            The cooldown period in seconds. Applied only if
+            ``is_global_cooldown_enabled`` is ``True``. Minimum 1.
+        should_redemptions_skip_request_queue: bool, Optional
+            Whether redemptions should be set to ``FULFILLED`` immediately when
+            redeemed. If ``False``, they are set to ``UNFULFILLED`` and follow the
+            normal request queue process. If MISSING, the Twitch default of ``False``
+            is used.
+
+        Returns
+        -------
+        CustomReward
+            The custom reward that was created.
+
+        Raises
+        ------
+        TokenError
+            If missing a valid user access token with the required scope.
+        BadRequest
+            If the channel already has 50 rewards, the title or cost is invalid,
+            the title is not unique, AutoMod rejected the content, or a limit
+            value is invalid.
+        Unauthorized
+            If the token is invalid or does not match the broadcaster.
+        Forbidden
+            If the broadcaster is not a partner or affiliate.
+        """
+        data = await self._state.http.create_custom_reward(
+            self.id,
+            broadcaster_id=self.id,
+            title=title,
+            cost=cost,
+            prompt=prompt,
+            is_enabled=is_enabled,
+            background_color=background_color,
+            is_user_input_required=is_user_input_required,
+            is_max_per_stream_enabled=is_max_per_stream_enabled,
+            max_per_stream=max_per_stream,
+            is_max_per_user_per_stream_enabled=is_max_per_user_per_stream_enabled,
+            max_per_user_per_stream=max_per_user_per_stream,
+            is_global_cooldown_enabled=is_global_cooldown_enabled,
+            global_cooldown_seconds=global_cooldown_seconds,
+            should_redemptions_skip_request_queue=should_redemptions_skip_request_queue
+        )
+        return CustomReward(data['data'][0])
+
+    async def update_custom_reward(
+            self,
+            reward_id: str,
+            title: str = MISSING,
+            prompt: str = MISSING,
+            cost: int = MISSING,
+            background_color: str = MISSING,
+            is_enabled: bool = MISSING,
+            is_user_input_required: bool = MISSING,
+            is_max_per_stream_enabled: bool = MISSING,
+            max_per_stream: int = MISSING,
+            is_max_per_user_per_stream_enabled: bool = MISSING,
+            max_per_user_per_stream: int = MISSING,
+            is_global_cooldown_enabled: bool = MISSING,
+            global_cooldown_seconds: int = MISSING,
+            is_paused: bool = MISSING,
+            should_redemptions_skip_request_queue: bool = MISSING
+    ) -> CustomReward:
+        """
+        Updates a custom reward.
+
+        ??? note
+
+            Each limit setting is updated as a pair: ``is_max_per_stream_enabled``
+            with ``max_per_stream``, ``is_max_per_user_per_stream_enabled`` with
+            ``max_per_user_per_stream``, and ``is_global_cooldown_enabled`` with
+            ``global_cooldown_seconds``. If you specify one field of a pair, also
+            specify the other; the omitted field is set to ``False`` or 0.
+
+        Token and Authorization Requirements::
+
+        | Token Type  | Required Scopes             | Authorization Requirements      |
+        |-------------|-----------------------------|---------------------------------|
+        | User Access | channel:manage:redemptions  | Token holder is the broadcaster |
+
+        Parameters
+        ----------
+        reward_id: str
+            The ID of the reward to update.
+        title: str, Optional
+            The reward's title. Maximum of 45 characters and must be unique
+            (case-insensitive) among all of the broadcaster's custom rewards.
+        prompt: str, Optional
+            The prompt shown to the viewer when they redeem the reward. If the
+            prompt is empty or contains only whitespace, the current prompt isn't
+            changed.
+        cost: int, Optional
+            The cost of the reward, in Channel Points. Minimum 1, maximum 1,000,000,000.
+        background_color: str, Optional
+            The background color in hex format (for example, ``'#00E5CB'``).
+        is_enabled: bool, Optional
+            Whether the reward is enabled. Viewers see only enabled rewards.
+        is_user_input_required: bool, Optional
+            Whether users must enter information to redeem the reward.
+        is_max_per_stream_enabled: bool, Optional
+            Whether to limit redemptions per live stream.
+        max_per_stream: int, Optional
+            Maximum redemptions allowed per live stream. Applied only if
+            ``is_max_per_stream_enabled`` is ``True``. Minimum 1.
+        is_max_per_user_per_stream_enabled: bool, Optional
+            Whether to limit redemptions per user per live stream.
+        max_per_user_per_stream: int, Optional
+            Maximum redemptions allowed per user per live stream. Applied only if
+            ``is_max_per_user_per_stream_enabled`` is ``True``. Minimum 1.
+        is_global_cooldown_enabled: bool, Optional
+            Whether to apply a cooldown period between redemptions.
+        global_cooldown_seconds: int, Optional
+            The cooldown period in seconds. Applied only if
+            ``is_global_cooldown_enabled`` is ``True``. Minimum 1.
+        is_paused: bool, Optional
+            Whether to pause the reward. Viewers can't redeem paused rewards.
+        should_redemptions_skip_request_queue: bool, Optional
+            Whether redemptions should be set to ``FULFILLED`` immediately when
+            redeemed.
+
+        Returns
+        -------
+        CustomReward
+            The custom reward that was updated.
+
+        Raises
+        ------
+        TokenError
+            If missing a valid user access token with the required scope.
+        BadRequest
+            If the title, cost, color, prompt, or a limit value is invalid.
+        Unauthorized
+            If the token is invalid or does not match the broadcaster.
+        Forbidden
+            If the app didn't create the reward, or the broadcaster is not a
+            partner or affiliate.
+        NotFound
+            If the reward was not found.
+        """
+        data = await self._state.http.update_custom_reward(
+            self.id,
+            broadcaster_id=self.id,
+            reward_id=reward_id,
+            title=title,
+            prompt=prompt,
+            cost=cost,
+            background_color=background_color,
+            is_enabled=is_enabled,
+            is_user_input_required=is_user_input_required,
+            is_max_per_stream_enabled=is_max_per_stream_enabled,
+            max_per_stream=max_per_stream,
+            is_max_per_user_per_stream_enabled=is_max_per_user_per_stream_enabled,
+            max_per_user_per_stream=max_per_user_per_stream,
+            is_global_cooldown_enabled=is_global_cooldown_enabled,
+            global_cooldown_seconds=global_cooldown_seconds,
+            is_paused=is_paused,
+            should_redemptions_skip_request_queue=should_redemptions_skip_request_queue
+        )
+        return CustomReward(data['data'][0])
+
+    async def delete_custom_reward(self, reward_id: str) -> None:
+        """
+        Deletes a custom reward that the broadcaster created.
+
+        Token and Authorization Requirements::
+
+        | Token Type  | Required Scopes             | Authorization Requirements      |
+        |-------------|-----------------------------|---------------------------------|
+        | User Access | channel:manage:redemptions  | Token holder is the broadcaster |
+
+        Parameters
+        ----------
+        reward_id: str
+            The ID of the custom reward to delete.
+
+        Raises
+        ------
+        TokenError
+            If missing a valid user access token with the required scope.
+        BadRequest
+            If broadcaster_id or reward_id is missing.
+        Unauthorized
+            If the token is invalid or does not match the broadcaster.
+        Forbidden
+            If the app didn't create the reward, or the broadcaster is not a
+            partner or affiliate.
+        NotFound
+            If the reward was not found.
+        """
+        await self._state.http.delete_custom_reward(
+            self.id,
+            broadcaster_id=self.id,
+            reward_id=reward_id
+        )
+
+    def get_custom_reward_redemptions(
+            self,
+            reward_id: str,
+            status: Literal['CANCELED', 'FULFILLED', 'UNFULFILLED'] = 'UNFULFILLED',
+            sort: Literal['OLDEST', 'NEWEST'] = 'OLDEST',
+            redemption_ids: List[str] = MISSING,
+            limit: int | None = 50
+    ) -> PaginatedRequest[Any, CustomRewardRedemption]:
+        """
+        Gets a list of redemptions for the specified custom reward.
+
+        Token and Authorization Requirements::
+
+        | Token Type  | Required Scopes                                     | Authorization Requirements         |
+        |-------------|-----------------------------------------------------|------------------------------------|
+        | User Access | channel:read:redemptions or channel:manage:redemptions | Token holder is the broadcaster |
+
+        Parameters
+        ----------
+        reward_id: str
+            The ID of the custom reward whose redemptions you want to get.
+        status: Literal['CANCELED', 'FULFILLED', 'UNFULFILLED'], Optional
+            The status of the redemptions to return. Required if ``redemption_ids``
+            is not specified; ignored when it is. Defaults to ``'UNFULFILLED'``.
+        sort: Literal['OLDEST', 'NEWEST'], Optional
+            The order to sort redemptions by. Ignored when ``redemption_ids`` is
+            specified. Defaults to ``'OLDEST'``.
+        redemption_ids: List[str], Optional
+            IDs that identify the redemptions to get. Maximum of 50 IDs. If
+            specified, the response contains the redemptions regardless of their
+            status.
+        limit: int | None
+            The maximum total number of redemptions to fetch.
+
+        Returns
+        -------
+        PaginatedRequest[Any, CustomRewardRedemption]
+            A paginated collection of CustomRewardRedemption objects.
+
+        Raises
+        ------
+        ValueError
+            If redemption_ids contains more than 50 items.
+        TokenError
+            If missing a valid user access token with the required scope.
+        BadRequest
+            If broadcaster_id or reward_id is missing, status or sort is invalid,
+            or the cursor is invalid.
+        Unauthorized
+            If the token is invalid or does not match the broadcaster.
+        Forbidden
+            If the app didn't create the reward, or the broadcaster is not a
+            partner or affiliate.
+        NotFound
+            If the reward was not found or none of the redemptions were found.
+        """
+        redemption_ids = redemption_ids or []
+        if len(redemption_ids) > 50:
+            raise ValueError("redemption_ids must not exceed 50 items")
+
+        if redemption_ids:
+            status = MISSING
+            sort = MISSING
+
+        paginated_request = self._state.http.get_custom_reward_redemptions(
+            self.id,
+            broadcaster_id=self.id,
+            reward_id=reward_id,
+            redemption_ids=redemption_ids,
+            status=status,
+            sort=sort,
+            fetch_limit=limit
+        )
+        return paginated_request.transform(lambda data: list(
+            CustomRewardRedemption(item) for item in data['data']
+        ))
+
+    async def update_redemption_status(
+            self,
+            reward_id: str,
+            redemption_ids: List[str],
+            status: Literal['CANCELED', 'FULFILLED']
+    ) -> List[CustomRewardRedemption]:
+        """
+        Updates the status of one or more redemptions.
+
+        You may update a redemption only if its status is ``UNFULFILLED``.
+
+        Token and Authorization Requirements::
+
+        | Token Type  | Required Scopes             | Authorization Requirements      |
+        |-------------|-----------------------------|---------------------------------|
+        | User Access | channel:manage:redemptions  | Token holder is the broadcaster |
+
+        Parameters
+        ----------
+        reward_id: str
+            The ID of the reward that was redeemed.
+        redemption_ids: List[str]
+            The IDs of the redemptions to update. Minimum 1, maximum 50 IDs.
+        status: Literal['CANCELED', 'FULFILLED']
+            The status to set the redemptions to.
+
+        Returns
+        -------
+        List[CustomRewardRedemption]
+            The redemptions that were updated. The list doesn't include
+            redemptions that weren't found, weren't ``UNFULFILLED``, or belong to
+            a different reward.
+
+        Raises
+        ------
+        ValueError
+            If redemption_ids doesn't contain between 1 and 50 items.
+        TokenError
+            If missing a valid user access token with the required scope.
+        BadRequest
+            If broadcaster_id, reward_id, redemption_ids, or status is invalid.
+        Unauthorized
+            If the token is invalid or does not match the broadcaster.
+        Forbidden
+            If the app didn't create the reward, or the broadcaster is not a
+            partner or affiliate.
+        NotFound
+            If the reward was not found or none of the redemptions were found.
+        """
+        if not (1 <= len(redemption_ids) <= 50):
+            raise ValueError("redemption_ids must contain between 1 and 50 items")
+
+        data = await self._state.http.update_redemption_status(
+            self.id,
+            broadcaster_id=self.id,
+            reward_id=reward_id,
+            redemption_ids=redemption_ids,
+            status=status
+        )
+        return list(CustomRewardRedemption(item) for item in data['data'])

@@ -22,7 +22,7 @@ class Bot(MultiShardClientApp):
 
     async def setup_hook(self) -> None:
         # Subscribe to chat message events for specific broadcaster and user
-        # await bot.eventsub.channel_chat_message(
+        # await self.eventsub.chat_message(
         #     broadcaster_user_id='USER_ID',
         #     user_id='USER_ID'
         # )
@@ -45,7 +45,7 @@ async def main() -> None:
     async with Bot('CLIENT_ID', 'CLIENT_SECRET') as bot:
         await bot.start(
             conduit_id=conduit.id,
-            shard_ids=tuple(range(conduit.shard_count))
+            shard_ids=list(range(conduit.shard_count))
         )
 
 asyncio.run(main())

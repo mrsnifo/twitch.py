@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "twitch.py"
 description = "Async Python wrapper for Twitch EventSub and Helix API"
 readme = "README.md"
-requires-python = ">=3.11.0,<4.0"
+requires-python = ">=3.11"
 license = {text = "MIT"}
 authors = [{name = "Snifo", email = "Snifo@mail.com"}]
 keywords = ["twitch", "api", "eventsub", "websocket", "helix", "conduit"]
@@ -18,12 +18,14 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Framework :: AsyncIO",
+    "Typing :: Typed"
 ]
 
 dependencies = [
-    "aiohttp>=3.10.6,<4.0"
+    "aiohttp>=3.8.3,<4"
 ]
 dynamic = ["version"]
 
@@ -36,19 +38,15 @@ Discord = "https://discord.gg/UFTkgnse7d"
 
 [project.optional-dependencies]
 docs = [
-    "mkdocs-material==9.6.16",
-    "mkdocstrings-python==1.17.0"
+    "zensical==0.1.4",
+    "mkdocstrings-python==2.0.11"
 ]
 
 [tool.setuptools]
-packages = [
-    "twitch",
-    "twitch.types",
-    "twitch.eventsub",
-    "twitch.oauth",
-    "twitch.ext.tasks"
-]
 include-package-data = true
+
+[tool.setuptools.packages.find]
+include = ["twitch*"]
 
 [tool.black]
 line-length = 120
