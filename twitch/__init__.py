@@ -18,9 +18,9 @@ __url__ = 'https://github.com/mrsnifo/twitch.py'
 from .errors import *
 from .models import *
 from .app import *
-from .utils import MISSING
 
 from . import (
+    auth as auth,
     eventsub as eventsub,
     utils as utils,
 )
