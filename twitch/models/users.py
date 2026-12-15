@@ -825,7 +825,7 @@ class UserActiveExtensions:
         Returns
         -------
         dict[str, UserActiveComponentExtension]
-            Component slots keyed by slot identifier (``'1'``, ``'2'``).
+            Component slots keyed by slot identifier (``'1'``, ``'2'``, ``'3'``).
         """
         return {
             slot: UserActiveComponentExtension(ext)
