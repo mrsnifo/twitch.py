@@ -80,6 +80,9 @@ class Scope(StrEnum):
     CHANNEL_MANAGE_POLLS = "channel:manage:polls"
     """Manage a channel's polls."""
 
+    CHANNEL_MANAGE_POWER_UPS = "channel:manage:power_ups"
+    """Manage Custom Power-ups for a channel."""
+
     CHANNEL_MANAGE_PREDICTIONS = "channel:manage:predictions"
     """Manage a channel's Channel Points predictions."""
 

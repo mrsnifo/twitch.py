@@ -54,7 +54,7 @@ if TYPE_CHECKING:
                                DeviceAuthorizationDict, ValidateTokenDict)
     from .types.api.ads import AdScheduleDict, AdSnoozeDict, CommercialDict
     from .types.api.analytics import AnalyticsResponseDict, ExtensionAnalyticsDict, GameAnalyticsDict
-    from .types.api.bits import BitsLeaderboardDict, CheermoteDict, ExtensionTransactionDict
+    from .types.api.bits import BitsLeaderboardDict, CheermoteDict, CustomPowerUpDict, ExtensionTransactionDict
     from .types.api.ccls import ContentClassificationLabelDict
     from .types.api.channel_points import CustomRewardDict, CustomRewardRedemptionDict
     from .types.api.channels import (
@@ -1006,6 +1006,115 @@ class HTTPClient:
                        ) -> Response[ListResponseDict[CheermoteDict]]:
         route = Route('GET', 'bits/cheermotes', broadcaster_id=broadcaster_id)
         return self.request(route=route, user_id=user_id)
+
+    def get_custom_power_ups(self,
+                             user_id: str,
+                             /,
+                             broadcaster_id: str,
+                             power_up_ids: List[str],
+                             only_manageable_rewards: bool
+                             ) -> Response[ListResponseDict[CustomPowerUpDict]]:
+        route = Route(
+            'GET',
+            'bits/custom_power_ups',
+            broadcaster_id=broadcaster_id,
+            id=power_up_ids,
+            only_manageable_rewards=only_manageable_rewards
+        )
+        return self.request(route, user_id=user_id)
+
+    def create_custom_power_up(self,
+                               user_id: str,
+                               /,
+                               broadcaster_id: str,
+                               title: str,
+                               bits: int,
+                               prompt: str,
+                               is_enabled: bool,
+                               background_color: str,
+                               is_user_input_required: bool,
+                               is_max_per_stream_enabled: bool,
+                               max_per_stream: int,
+                               is_max_per_user_per_stream_enabled: bool,
+                               max_per_user_per_stream: int,
+                               is_global_cooldown_enabled: bool,
+                               global_cooldown_seconds: int
+                               ) -> Response[ListResponseDict[CustomPowerUpDict]]:
+        route = Route('POST', 'bits/custom_power_ups', broadcaster_id=broadcaster_id)
+        body: Dict[str, Any] = {'title': title, 'bits': bits}
+        optional_fields = {
+            'prompt': prompt,
+            'is_enabled': is_enabled,
+            'background_color': background_color,
+            'is_user_input_required': is_user_input_required,
+            'is_max_per_stream_enabled': is_max_per_stream_enabled,
+            'max_per_stream': max_per_stream,
+            'is_max_per_user_per_stream_enabled': is_max_per_user_per_stream_enabled,
+            'max_per_user_per_stream': max_per_user_per_stream,
+            'is_global_cooldown_enabled': is_global_cooldown_enabled,
+            'global_cooldown_seconds': global_cooldown_seconds,
+        }
+        for key, value in optional_fields.items():
+            if value is not MISSING:
+                body[key] = value
+        return self.request(route, user_id=user_id, json=body)
+
+    def update_custom_power_up(self,
+                               user_id: str,
+                               /,
+                               broadcaster_id: str,
+                               power_up_id: str,
+                               is_paused: bool,
+                               title: str,
+                               bits: int,
+                               prompt: str,
+                               is_enabled: bool,
+                               background_color: str,
+                               is_user_input_required: bool,
+                               is_max_per_stream_enabled: bool,
+                               max_per_stream: int,
+                               is_max_per_user_per_stream_enabled: bool,
+                               max_per_user_per_stream: int,
+                               is_global_cooldown_enabled: bool,
+                               global_cooldown_seconds: int
+                               ) -> Response[ListResponseDict[CustomPowerUpDict]]:
+        route = Route(
+            'PATCH',
+            'bits/custom_power_ups',
+            broadcaster_id=broadcaster_id,
+            id=power_up_id
+        )
+        optional_fields = {
+            'is_paused': is_paused,
+            'title': title,
+            'bits': bits,
+            'prompt': prompt,
+            'is_enabled': is_enabled,
+            'background_color': background_color,
+            'is_user_input_required': is_user_input_required,
+            'is_max_per_stream_enabled': is_max_per_stream_enabled,
+            'max_per_stream': max_per_stream,
+            'is_max_per_user_per_stream_enabled': is_max_per_user_per_stream_enabled,
+            'max_per_user_per_stream': max_per_user_per_stream,
+            'is_global_cooldown_enabled': is_global_cooldown_enabled,
+            'global_cooldown_seconds': global_cooldown_seconds,
+        }
+        body: Dict[str, Any] = {key: value for key, value in optional_fields.items() if value is not MISSING}
+        return self.request(route, user_id=user_id, json=body)
+
+    def delete_custom_power_up(self,
+                               user_id: str,
+                               /,
+                               broadcaster_id: str,
+                               power_up_id: str
+                               ) -> Response[None]:
+        route = Route(
+            'DELETE',
+            'bits/custom_power_ups',
+            broadcaster_id=broadcaster_id,
+            id=power_up_id
+        )
+        return self.request(route, user_id=user_id)
 
     def get_channel_emotes(self, user_id: str, /, broadcaster_id: str) -> Response[EmoteDataDict]:
         route = Route('GET', 'chat/emotes', broadcaster_id=broadcaster_id)

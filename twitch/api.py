@@ -36,7 +36,7 @@ from .models import (
     ChannelEditor, ChannelFollower, ChannelInformation, ChannelSchedule, ChannelTeam, ChannelVIP, Chatter,
     CharityCampaign, CharityDonation, ChatBadgeSet, ChatSettings, ChatUserWarning, Cheermote,
     Clip, ClipDownload, Commercial, ContentClassificationLabel, CreatedClip, CreatorGoal,
-    CustomReward, CustomRewardRedemption,
+    CustomPowerUp, CustomReward, CustomRewardRedemption,
     Conduit, ConduitShard, ConduitShardUpdate,
     DropsEntitlement, DropsEntitlementUpdate,
     Emote, ExtensionAnalytics, ExtensionBitsProduct, ExtensionConfigurationSegment,
@@ -206,6 +206,348 @@ class BaseAPI:
         """
         data = await self._state.http.get_cheermotes(self.id, broadcaster_id=user_id)
         return list(Cheermote(cheermote) for cheermote in data['data'])
+
+    async def get_custom_power_ups(
+            self,
+            broadcaster_id: str,
+            power_up_ids: List[str] = MISSING,
+            only_manageable_rewards: bool = MISSING
+    ) -> List[CustomPowerUp]:
+        """
+        Gets a list of Custom Power-ups that the specified broadcaster created.
+
+        !!! warning "Beta"
+
+            This endpoint is in beta and may change or be removed without notice.
+
+        Token and Authorization Requirements::
+
+        | Token Type  | Required Scopes                         | Authorization Requirements      |
+        |-------------|-----------------------------------------|---------------------------------|
+        | App Access  | bits:read or channel:manage:power_ups   | Prior user authorization        |
+        | User Access | bits:read or channel:manage:power_ups   | Token holder is the broadcaster |
+
+        Parameters
+        ----------
+        broadcaster_id: str
+            The ID of the broadcaster whose Custom Power-ups you want to get.
+            If using a user access token, this ID must match the user ID in the token.
+        power_up_ids: List[str], Optional
+            IDs to filter the Power-ups by. You may specify a maximum of 50 IDs.
+            Duplicate IDs are ignored and only Power-ups that were found are returned.
+        only_manageable_rewards: bool, Optional
+            Whether to return only the Custom Power-ups that the app may manage (the app
+            is identified by the Client-Id header). If MISSING, the Twitch default of
+            ``False`` is used.
+
+        Returns
+        -------
+        List[CustomPowerUp]
+            A list of CustomPowerUp objects in ascending order by ID. The list is
+            empty if the broadcaster hasn't created Custom Power-ups.
+
+        Raises
+        ------
+        ValueError
+            If power_up_ids contains more than 50 items.
+        TokenError
+            If missing a valid app access token or user access token with the required scope.
+        BadRequest
+            If broadcaster_id is missing or too many IDs were specified.
+        Unauthorized
+            If the token is invalid or does not match the broadcaster.
+        Forbidden
+            If the broadcaster doesn't have access to Custom Power-ups.
+        NotFound
+            If none of the specified Custom Power-up IDs were found.
+        """
+        power_up_ids = power_up_ids or []
+        if len(power_up_ids) > 50:
+            raise ValueError("power_up_ids must not exceed 50 items")
+
+        data = await self._state.http.get_custom_power_ups(
+            self.id,
+            broadcaster_id=broadcaster_id,
+            power_up_ids=power_up_ids,
+            only_manageable_rewards=only_manageable_rewards
+        )
+        return list(CustomPowerUp(power_up) for power_up in data['data'])
+
+    async def create_custom_power_up(
+            self,
+            broadcaster_id: str,
+            title: str,
+            bits: int,
+            prompt: str = MISSING,
+            is_enabled: bool = MISSING,
+            background_color: str = MISSING,
+            is_user_input_required: bool = MISSING,
+            is_max_per_stream_enabled: bool = MISSING,
+            max_per_stream: int = MISSING,
+            is_max_per_user_per_stream_enabled: bool = MISSING,
+            max_per_user_per_stream: int = MISSING,
+            is_global_cooldown_enabled: bool = MISSING,
+            global_cooldown_seconds: int = MISSING
+    ) -> CustomPowerUp:
+        """
+        Creates a Custom Power-up in the broadcaster's channel.
+
+        !!! warning "Beta"
+
+            This endpoint is in beta and may change or be removed without notice.
+
+        Token and Authorization Requirements::
+
+        | Token Type  | Required Scopes             | Authorization Requirements      |
+        |-------------|-----------------------------|---------------------------------|
+        | App Access  | channel:manage:power_ups    | Prior user authorization        |
+        | User Access | channel:manage:power_ups    | Token holder is the broadcaster |
+
+        Parameters
+        ----------
+        broadcaster_id: str
+            The ID of the broadcaster to add the Custom Power-up to.
+            If using a user access token, this ID must match the user ID in the token.
+        title: str
+            The Custom Power-up's title. Maximum of 45 characters and must be unique
+            (case-insensitive) among all the broadcaster's Custom Power-ups.
+        bits: int
+            The number of Bits a viewer uses to redeem the Custom Power-up.
+            Minimum 10, maximum 10,000.
+        prompt: str, Optional
+            The prompt shown to the viewer when they redeem the Custom Power-up.
+            Specify a prompt if ``is_user_input_required`` is ``True``. Maximum 200 characters.
+        is_enabled: bool, Optional
+            Whether the Custom Power-up is enabled. Viewers see only enabled Custom Power-ups.
+            If MISSING, the Twitch default of ``True`` is used.
+        background_color: str, Optional
+            The background color in hex format (for example, ``'#9147FF'``). If
+            omitted, one is chosen at random.
+        is_user_input_required: bool, Optional
+            Whether the user needs to enter information when redeeming the Custom Power-up.
+            If MISSING, the Twitch default of ``False`` is used.
+        is_max_per_stream_enabled: bool, Optional
+            Whether to limit redemptions per live stream. If MISSING, the Twitch
+            default of ``False`` is used.
+        max_per_stream: int, Optional
+            Maximum redemptions allowed per live stream. Applied only if
+            ``is_max_per_stream_enabled`` is ``True``. Minimum 1.
+        is_max_per_user_per_stream_enabled: bool, Optional
+            Whether to limit redemptions per user per live stream. If MISSING, the
+            Twitch default of ``False`` is used.
+        max_per_user_per_stream: int, Optional
+            Maximum redemptions allowed per user per live stream. Applied only if
+            ``is_max_per_user_per_stream_enabled`` is ``True``. Minimum 1.
+        is_global_cooldown_enabled: bool, Optional
+            Whether to apply a cooldown period between redemptions. If MISSING, the
+            Twitch default of ``False`` is used.
+        global_cooldown_seconds: int, Optional
+            The cooldown period in seconds. Applied only if
+            ``is_global_cooldown_enabled`` is ``True``. Minimum 1, maximum 604,800 (7 days).
+
+        Returns
+        -------
+        CustomPowerUp
+            The Custom Power-up that was created.
+
+        Raises
+        ------
+        TokenError
+            If missing a valid app access token or user access token with the required scope.
+        BadRequest
+            If the channel already has 50 Custom Power-ups, the title or bits is invalid,
+            the title is not unique, AutoMod rejected the content, or a limit
+            value is invalid.
+        Unauthorized
+            If the token is invalid or does not match the broadcaster.
+        Forbidden
+            If the broadcaster doesn't have access to Custom Power-ups.
+        """
+        data = await self._state.http.create_custom_power_up(
+            self.id,
+            broadcaster_id=broadcaster_id,
+            title=title,
+            bits=bits,
+            prompt=prompt,
+            is_enabled=is_enabled,
+            background_color=background_color,
+            is_user_input_required=is_user_input_required,
+            is_max_per_stream_enabled=is_max_per_stream_enabled,
+            max_per_stream=max_per_stream,
+            is_max_per_user_per_stream_enabled=is_max_per_user_per_stream_enabled,
+            max_per_user_per_stream=max_per_user_per_stream,
+            is_global_cooldown_enabled=is_global_cooldown_enabled,
+            global_cooldown_seconds=global_cooldown_seconds
+        )
+        return CustomPowerUp(data['data'][0])
+
+    async def update_custom_power_up(
+            self,
+            broadcaster_id: str,
+            power_up_id: str,
+            is_paused: bool = MISSING,
+            title: str = MISSING,
+            bits: int = MISSING,
+            prompt: str = MISSING,
+            is_enabled: bool = MISSING,
+            background_color: str = MISSING,
+            is_user_input_required: bool = MISSING,
+            is_max_per_stream_enabled: bool = MISSING,
+            max_per_stream: int = MISSING,
+            is_max_per_user_per_stream_enabled: bool = MISSING,
+            max_per_user_per_stream: int = MISSING,
+            is_global_cooldown_enabled: bool = MISSING,
+            global_cooldown_seconds: int = MISSING
+    ) -> CustomPowerUp:
+        """
+        Updates a Custom Power-up. The app used to create the Custom Power-up is the
+        only app that may update it.
+
+        !!! warning "Beta"
+
+            This endpoint is in beta and may change or be removed without notice.
+
+        ??? note
+
+            Each limit setting is updated as a pair: ``is_max_per_stream_enabled``
+            with ``max_per_stream``, ``is_max_per_user_per_stream_enabled`` with
+            ``max_per_user_per_stream``, and ``is_global_cooldown_enabled`` with
+            ``global_cooldown_seconds``. If you specify one field of a pair, also
+            specify the other.
+
+        Token and Authorization Requirements::
+
+        | Token Type  | Required Scopes             | Authorization Requirements      |
+        |-------------|-----------------------------|---------------------------------|
+        | App Access  | channel:manage:power_ups    | Prior user authorization        |
+        | User Access | channel:manage:power_ups    | Token holder is the broadcaster |
+
+        Parameters
+        ----------
+        broadcaster_id: str
+            The ID of the broadcaster that's updating the Custom Power-up.
+            If using a user access token, this ID must match the user ID in the token.
+        power_up_id: str
+            The ID of the Custom Power-up to update.
+        is_paused: bool, Optional
+            Whether to pause the Custom Power-up. Viewers can't redeem paused Custom Power-ups.
+        title: str, Optional
+            The Custom Power-up's title. Maximum of 45 characters and must be unique
+            (case-insensitive) among all of the broadcaster's Custom Power-ups.
+        bits: int, Optional
+            The number of Bits a viewer uses to redeem the Custom Power-up.
+            Minimum 10, maximum 10,000.
+        prompt: str, Optional
+            The prompt shown to the viewer when they redeem the Custom Power-up.
+            Maximum 200 characters.
+        is_enabled: bool, Optional
+            Whether the Custom Power-up is enabled. Viewers see only enabled Custom Power-ups.
+        background_color: str, Optional
+            The background color in hex format (for example, ``'#9147FF'``).
+        is_user_input_required: bool, Optional
+            Whether users must enter information to redeem the Custom Power-up.
+        is_max_per_stream_enabled: bool, Optional
+            Whether to limit redemptions per live stream.
+        max_per_stream: int, Optional
+            Maximum redemptions allowed per live stream. Applied only if
+            ``is_max_per_stream_enabled`` is ``True``. Minimum 1.
+        is_max_per_user_per_stream_enabled: bool, Optional
+            Whether to limit redemptions per user per live stream.
+        max_per_user_per_stream: int, Optional
+            Maximum redemptions allowed per user per live stream. Applied only if
+            ``is_max_per_user_per_stream_enabled`` is ``True``. Minimum 1.
+        is_global_cooldown_enabled: bool, Optional
+            Whether to apply a cooldown period between redemptions.
+        global_cooldown_seconds: int, Optional
+            The cooldown period in seconds. Applied only if
+            ``is_global_cooldown_enabled`` is ``True``. Minimum 1, maximum 604,800 (7 days).
+
+        Returns
+        -------
+        CustomPowerUp
+            The Custom Power-up that was updated.
+
+        Raises
+        ------
+        TokenError
+            If missing a valid app access token or user access token with the required scope.
+        BadRequest
+            If the title, bits, color, prompt, or a limit value is invalid.
+        Unauthorized
+            If the token is invalid or does not match the broadcaster.
+        Forbidden
+            If the app didn't create the Custom Power-up, or the broadcaster doesn't
+            have access to Custom Power-ups.
+        NotFound
+            If the Custom Power-up was not found.
+        """
+        data = await self._state.http.update_custom_power_up(
+            self.id,
+            broadcaster_id=broadcaster_id,
+            power_up_id=power_up_id,
+            is_paused=is_paused,
+            title=title,
+            bits=bits,
+            prompt=prompt,
+            is_enabled=is_enabled,
+            background_color=background_color,
+            is_user_input_required=is_user_input_required,
+            is_max_per_stream_enabled=is_max_per_stream_enabled,
+            max_per_stream=max_per_stream,
+            is_max_per_user_per_stream_enabled=is_max_per_user_per_stream_enabled,
+            max_per_user_per_stream=max_per_user_per_stream,
+            is_global_cooldown_enabled=is_global_cooldown_enabled,
+            global_cooldown_seconds=global_cooldown_seconds
+        )
+        return CustomPowerUp(data['data'][0])
+
+    async def delete_custom_power_up(
+            self,
+            broadcaster_id: str,
+            power_up_id: str
+    ) -> None:
+        """
+        Deletes a Custom Power-up that the broadcaster created. The app used to create
+        the Custom Power-up is the only app that may delete it.
+
+        !!! warning "Beta"
+
+            This endpoint is in beta and may change or be removed without notice.
+
+        Token and Authorization Requirements::
+
+        | Token Type  | Required Scopes             | Authorization Requirements      |
+        |-------------|-----------------------------|---------------------------------|
+        | App Access  | channel:manage:power_ups    | Prior user authorization        |
+        | User Access | channel:manage:power_ups    | Token holder is the broadcaster |
+
+        Parameters
+        ----------
+        broadcaster_id: str
+            The ID of the broadcaster that created the Custom Power-up.
+            If using a user access token, this ID must match the user ID in the token.
+        power_up_id: str
+            The ID of the Custom Power-up to delete.
+
+        Raises
+        ------
+        TokenError
+            If missing a valid app access token or user access token with the required scope.
+        BadRequest
+            If broadcaster_id or power_up_id is missing.
+        Unauthorized
+            If the token is invalid or does not match the broadcaster.
+        Forbidden
+            If the app didn't create the Custom Power-up, or the broadcaster doesn't
+            have access to Custom Power-ups.
+        NotFound
+            If the Custom Power-up was not found.
+        """
+        await self._state.http.delete_custom_power_up(
+            self.id,
+            broadcaster_id=broadcaster_id,
+            power_up_id=power_up_id
+        )
 
     async def create_clip_from_vod(
             self,
@@ -3108,6 +3450,96 @@ class UserAPI(BaseAPI):
             limit: int | None = 100
     ) -> PaginatedRequest[Any, EventSubSubscription]:
         return super().get_eventsub_subscriptions_by_user_id(user_id or self.id, limit)
+
+    async def get_custom_power_ups(
+            self,
+            power_up_ids: List[str] = MISSING,
+            only_manageable_rewards: bool = MISSING,
+            broadcaster_id: str = MISSING
+    ) -> List[CustomPowerUp]:
+        return await super().get_custom_power_ups(
+            broadcaster_id=broadcaster_id or self.id,
+            power_up_ids=power_up_ids,
+            only_manageable_rewards=only_manageable_rewards
+        )
+
+    async def create_custom_power_up(
+            self,
+            title: str,
+            bits: int,
+            prompt: str = MISSING,
+            is_enabled: bool = MISSING,
+            background_color: str = MISSING,
+            is_user_input_required: bool = MISSING,
+            is_max_per_stream_enabled: bool = MISSING,
+            max_per_stream: int = MISSING,
+            is_max_per_user_per_stream_enabled: bool = MISSING,
+            max_per_user_per_stream: int = MISSING,
+            is_global_cooldown_enabled: bool = MISSING,
+            global_cooldown_seconds: int = MISSING,
+            broadcaster_id: str = MISSING
+    ) -> CustomPowerUp:
+        return await super().create_custom_power_up(
+            broadcaster_id=broadcaster_id or self.id,
+            title=title,
+            bits=bits,
+            prompt=prompt,
+            is_enabled=is_enabled,
+            background_color=background_color,
+            is_user_input_required=is_user_input_required,
+            is_max_per_stream_enabled=is_max_per_stream_enabled,
+            max_per_stream=max_per_stream,
+            is_max_per_user_per_stream_enabled=is_max_per_user_per_stream_enabled,
+            max_per_user_per_stream=max_per_user_per_stream,
+            is_global_cooldown_enabled=is_global_cooldown_enabled,
+            global_cooldown_seconds=global_cooldown_seconds
+        )
+
+    async def update_custom_power_up(
+            self,
+            power_up_id: str,
+            is_paused: bool = MISSING,
+            title: str = MISSING,
+            bits: int = MISSING,
+            prompt: str = MISSING,
+            is_enabled: bool = MISSING,
+            background_color: str = MISSING,
+            is_user_input_required: bool = MISSING,
+            is_max_per_stream_enabled: bool = MISSING,
+            max_per_stream: int = MISSING,
+            is_max_per_user_per_stream_enabled: bool = MISSING,
+            max_per_user_per_stream: int = MISSING,
+            is_global_cooldown_enabled: bool = MISSING,
+            global_cooldown_seconds: int = MISSING,
+            broadcaster_id: str = MISSING
+    ) -> CustomPowerUp:
+        return await super().update_custom_power_up(
+            broadcaster_id=broadcaster_id or self.id,
+            power_up_id=power_up_id,
+            is_paused=is_paused,
+            title=title,
+            bits=bits,
+            prompt=prompt,
+            is_enabled=is_enabled,
+            background_color=background_color,
+            is_user_input_required=is_user_input_required,
+            is_max_per_stream_enabled=is_max_per_stream_enabled,
+            max_per_stream=max_per_stream,
+            is_max_per_user_per_stream_enabled=is_max_per_user_per_stream_enabled,
+            max_per_user_per_stream=max_per_user_per_stream,
+            is_global_cooldown_enabled=is_global_cooldown_enabled,
+            global_cooldown_seconds=global_cooldown_seconds
+        )
+
+    async def delete_custom_power_up(
+            self,
+            power_up_id: str,
+            broadcaster_id: str = MISSING
+    ) -> None:
+        await super().delete_custom_power_up(
+            broadcaster_id=broadcaster_id or self.id,
+            power_up_id=power_up_id
+        )
 
     async def start_commercial(self, length: int) -> Commercial:
         """
