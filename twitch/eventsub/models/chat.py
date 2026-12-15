@@ -1927,6 +1927,8 @@ class ChatNotificationSub:
         Subscription tier (``'1000'``, ``'2000'``, or ``'3000'``).
     is_prime
         Whether the subscription was obtained through Amazon Prime.
+    is_free_trial
+        Whether the notice is for the start of a free trial.
     duration_months
         Number of months the subscription is for.
     """
@@ -1943,6 +1945,9 @@ class ChatNotificationSub:
     def __getitem__(self, key: Literal['is_prime']) -> bool: ...
 
     @overload
+    def __getitem__(self, key: Literal['is_free_trial']) -> bool: ...
+
+    @overload
     def __getitem__(self, key: Literal['duration_months']) -> int: ...
 
     def __getitem__(self, key: ChatNotificationSubKey) -> object:
@@ -1952,6 +1957,7 @@ class ChatNotificationSub:
         return (
             f"ChatNotificationSub(sub_tier={self.sub_tier!r}, "
             f"is_prime={self.is_prime!r}, "
+            f"is_free_trial={self.is_free_trial!r}, "
             f"duration_months={self.duration_months!r})"
         )
 
@@ -1978,6 +1984,18 @@ class ChatNotificationSub:
             ``True`` if Prime; otherwise ``False``.
         """
         return self._data['is_prime']
+
+    @property
+    def is_free_trial(self) -> bool:
+        """
+        Whether the notice is for the start of a free trial.
+
+        Returns
+        -------
+        bool
+            ``True`` if for the start of a free trial; otherwise ``False``.
+        """
+        return self._data['is_free_trial']
 
     @property
     def duration_months(self) -> int:
@@ -2019,6 +2037,8 @@ class ChatNotificationResub:
         Subscription tier (``'1000'``, ``'2000'``, or ``'3000'``).
     is_prime
         Whether the subscription is a Prime subscription.
+    is_free_trial
+        Whether the notice is for the start of a free trial.
     is_gift
         Whether the resub was a result of a gift.
     gifter_is_anonymous
@@ -2048,6 +2068,9 @@ class ChatNotificationResub:
     def __getitem__(self, key: Literal['is_prime']) -> bool: ...
 
     @overload
+    def __getitem__(self, key: Literal['is_free_trial']) -> bool: ...
+
+    @overload
     def __getitem__(self, key: Literal['is_gift']) -> bool: ...
 
     @overload
@@ -2072,6 +2095,7 @@ class ChatNotificationResub:
             f"streak_months={self.streak_months!r}, "
             f"sub_tier={self.sub_tier!r}, "
             f"is_prime={self.is_prime!r}, "
+            f"is_free_trial={self.is_free_trial!r}, "
             f"is_gift={self.is_gift!r}, "
             f"gifter_is_anonymous={self.gifter_is_anonymous!r}, "
             f"gifter={self.gifter!r})"
@@ -2136,6 +2160,18 @@ class ChatNotificationResub:
             ``True`` if Prime; otherwise ``False``.
         """
         return self._data['is_prime']
+
+    @property
+    def is_free_trial(self) -> bool:
+        """
+        Whether the notice is for the start of a free trial.
+
+        Returns
+        -------
+        bool
+            ``True`` if for the start of a free trial; otherwise ``False``.
+        """
+        return self._data['is_free_trial']
 
     @property
     def is_gift(self) -> bool:

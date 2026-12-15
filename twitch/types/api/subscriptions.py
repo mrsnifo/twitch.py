@@ -38,6 +38,7 @@ BroadcasterSubscriptionKey = Literal[
     'gifter_id',
     'gifter_login',
     'gifter_name',
+    'is_free_trial',
     'is_gift',
     'plan_name',
     'tier',
@@ -54,6 +55,7 @@ class BroadcasterSubscriptionDict(TypedDict):
     gifter_id: str
     gifter_login: str
     gifter_name: str
+    is_free_trial: bool
     is_gift: bool
     plan_name: str
     tier: str
@@ -69,6 +71,7 @@ UserSubscriptionKey = Literal[
     'gifter_id',
     'gifter_login',
     'gifter_name',
+    'is_free_trial',
     'is_gift',
     'tier',
 ]
@@ -81,5 +84,6 @@ class UserSubscriptionDict(TypedDict):
     gifter_id: NotRequired[str]
     gifter_login: NotRequired[str]
     gifter_name: NotRequired[str]
+    is_free_trial: bool
     is_gift: bool
     tier: str

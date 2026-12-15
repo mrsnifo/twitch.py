@@ -396,6 +396,7 @@ ChannelSubscribeKey = Literal[
     'broadcaster_user_name',
     'tier',
     'is_gift',
+    'is_free_trial',
 ]
 
 
@@ -408,6 +409,7 @@ class ChannelSubscribeDict(TypedDict):
     broadcaster_user_name: str
     tier: str
     is_gift: bool
+    is_free_trial: bool
 
 
 ChannelSubscriptionEndKey = Literal[
@@ -419,6 +421,7 @@ ChannelSubscriptionEndKey = Literal[
     'broadcaster_user_name',
     'tier',
     'is_gift',
+    'is_free_trial',
 ]
 
 
@@ -431,6 +434,7 @@ class ChannelSubscriptionEndDict(TypedDict):
     broadcaster_user_name: str
     tier: str
     is_gift: bool
+    is_free_trial: bool
 
 
 ChannelSubscriptionGiftKey = Literal[

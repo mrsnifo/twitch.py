@@ -396,6 +396,7 @@ class ChatNotificationMessageDict(TypedDict):
 ChatNotificationSubKey = Literal[
     'sub_tier',
     'is_prime',
+    'is_free_trial',
     'duration_months',
 ]
 
@@ -403,6 +404,7 @@ ChatNotificationSubKey = Literal[
 class ChatNotificationSubDict(TypedDict):
     sub_tier: str
     is_prime: bool
+    is_free_trial: bool
     duration_months: int
 
 
@@ -412,6 +414,7 @@ ChatNotificationResubKey = Literal[
     'streak_months',
     'sub_tier',
     'is_prime',
+    'is_free_trial',
     'is_gift',
     'gifter_is_anonymous',
     'gifter_user_id',
@@ -426,6 +429,7 @@ class ChatNotificationResubDict(TypedDict):
     streak_months: int | None
     sub_tier: str
     is_prime: bool
+    is_free_trial: bool
     is_gift: bool
     gifter_is_anonymous: bool | None
     gifter_user_id: str | None

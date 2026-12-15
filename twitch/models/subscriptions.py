@@ -54,6 +54,8 @@ class BroadcasterSubscription:
         Broadcaster whose channel is subscribed to.
     gifter
         User who gifted the subscription, or ``None`` if not a gift.
+    is_free_trial
+        Whether the subscription is in a free trial.
     is_gift
         Whether the subscription is a gift subscription.
     plan_name
@@ -88,6 +90,9 @@ class BroadcasterSubscription:
     def __getitem__(self, key: Literal['gifter_name']) -> str: ...
 
     @overload
+    def __getitem__(self, key: Literal['is_free_trial']) -> bool: ...
+
+    @overload
     def __getitem__(self, key: Literal['is_gift']) -> bool: ...
 
     @overload
@@ -112,6 +117,7 @@ class BroadcasterSubscription:
         return (
             f"BroadcasterSubscription(broadcaster={self.broadcaster!r}, "
             f"gifter={self.gifter!r}, "
+            f"is_free_trial={self.is_free_trial!r}, "
             f"is_gift={self.is_gift!r}, "
             f"plan_name={self.plan_name!r}, "
             f"tier={self.tier!r}, "
@@ -155,6 +161,18 @@ class BroadcasterSubscription:
                 'name': self._data['gifter_name'],
             }
         )
+
+    @property
+    def is_free_trial(self) -> bool:
+        """
+        Whether the subscription is in a free trial.
+
+        Returns
+        -------
+        bool
+            ``True`` while the subscription is in a free trial, otherwise ``False``.
+        """
+        return self._data['is_free_trial']
 
     @property
     def is_gift(self) -> bool:
@@ -244,6 +262,8 @@ class UserSubscription:
         Broadcaster whose channel the user is subscribed to.
     gifter
         User that gifted the subscription, if gifted.
+    is_free_trial
+        Whether the subscription is in a free trial.
     is_gift
         Whether the subscription is a gift subscription.
     tier
@@ -274,6 +294,9 @@ class UserSubscription:
     def __getitem__(self, key: Literal['gifter_name']) -> str: ...
 
     @overload
+    def __getitem__(self, key: Literal['is_free_trial']) -> bool: ...
+
+    @overload
     def __getitem__(self, key: Literal['is_gift']) -> bool: ...
 
     @overload
@@ -286,6 +309,7 @@ class UserSubscription:
         return (
             f"UserSubscription(broadcaster={self.broadcaster!r}, "
             f"gifter={self.gifter!r}, "
+            f"is_free_trial={self.is_free_trial!r}, "
             f"is_gift={self.is_gift!r}, "
             f"tier={self.tier!r})"
         )
@@ -332,6 +356,18 @@ class UserSubscription:
                 'name': gifter_name,
             }
         )
+
+    @property
+    def is_free_trial(self) -> bool:
+        """
+        Whether the subscription is in a free trial.
+
+        Returns
+        -------
+        bool
+            ``True`` while the subscription is in a free trial, otherwise ``False``.
+        """
+        return self._data['is_free_trial']
 
     @property
     def is_gift(self) -> bool:

@@ -2044,6 +2044,8 @@ class ChannelSubscribe:
         Subscription tier (``'1000'``, ``'2000'``, or ``'3000'``).
     is_gift
         Whether the subscription is a gift.
+    is_free_trial
+        Whether the notification is for the start of a free trial.
     """
 
     __slots__ = ('_data',)
@@ -2075,6 +2077,9 @@ class ChannelSubscribe:
     @overload
     def __getitem__(self, key: Literal['is_gift']) -> bool: ...
 
+    @overload
+    def __getitem__(self, key: Literal['is_free_trial']) -> bool: ...
+
     def __getitem__(self, key: ChannelSubscribeKey) -> object:
         return self._data[key]
 
@@ -2083,7 +2088,8 @@ class ChannelSubscribe:
             f"ChannelSubscribe(user={self.user!r}, "
             f"broadcaster={self.broadcaster!r}, "
             f"tier={self.tier!r}, "
-            f"is_gift={self.is_gift!r})"
+            f"is_gift={self.is_gift!r}, "
+            f"is_free_trial={self.is_free_trial!r})"
         )
 
     @property
@@ -2146,6 +2152,18 @@ class ChannelSubscribe:
         """
         return self._data['is_gift']
 
+    @property
+    def is_free_trial(self) -> bool:
+        """
+        Whether the notification is for the start of a free trial.
+
+        Returns
+        -------
+        bool
+            ``True`` if for the start of a free trial; otherwise ``False``.
+        """
+        return self._data['is_free_trial']
+
     def to_dict(self) -> ChannelSubscribeDict:
         """
         Return a shallow copy of the underlying event dictionary.
@@ -2172,6 +2190,8 @@ class ChannelSubscriptionEnd:
         Tier of the subscription that ended (``'1000'``, ``'2000'``, or ``'3000'``).
     is_gift
         Whether the subscription was a gift.
+    is_free_trial
+        Whether the subscription that ended was an unpaid free trial.
     """
 
     __slots__ = ('_data',)
@@ -2203,6 +2223,9 @@ class ChannelSubscriptionEnd:
     @overload
     def __getitem__(self, key: Literal['is_gift']) -> bool: ...
 
+    @overload
+    def __getitem__(self, key: Literal['is_free_trial']) -> bool: ...
+
     def __getitem__(self, key: ChannelSubscriptionEndKey) -> object:
         return self._data[key]
 
@@ -2211,7 +2234,8 @@ class ChannelSubscriptionEnd:
             f"ChannelSubscriptionEnd(user={self.user!r}, "
             f"broadcaster={self.broadcaster!r}, "
             f"tier={self.tier!r}, "
-            f"is_gift={self.is_gift!r})"
+            f"is_gift={self.is_gift!r}, "
+            f"is_free_trial={self.is_free_trial!r})"
         )
 
     @property
@@ -2273,6 +2297,18 @@ class ChannelSubscriptionEnd:
             ``True`` if gifted; otherwise ``False``.
         """
         return self._data['is_gift']
+
+    @property
+    def is_free_trial(self) -> bool:
+        """
+        Whether the subscription that ended was a free trial the user never paid for.
+
+        Returns
+        -------
+        bool
+            ``True`` if the ended subscription was an unpaid free trial; otherwise ``False``.
+        """
+        return self._data['is_free_trial']
 
     def to_dict(self) -> ChannelSubscriptionEndDict:
         """
